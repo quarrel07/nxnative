@@ -995,10 +995,10 @@ public final class AppState {
                    self.buildLaunchCheck = nil
                    self.isCheckingBuiltApp = false
                    switch outcome {
-                   case .passed: self.appendBuildLog("macOS checked the game: it opens without the wait.", isError: false, isStderr: false)
-                   case .stopped: self.appendBuildLog("Check skipped: macOS checks the game when you first open it.", isError: false, isStderr: false)
-                   case .timedOut: self.appendBuildLog("macOS's check took too long and was left: it runs when you first open the game.", isError: false, isStderr: false)
-                   case .failed(let why): self.appendBuildLog("macOS's check did not finish (\(why)): it runs when you first open the game.", isError: false, isStderr: false)
+                   case .passed: self.appendBuildLog("macOS verified the game: it opens without the wait.", isError: false, isStderr: false)
+                   case .stopped: self.appendBuildLog("Verification skipped: macOS verifies the game when you first open it.", isError: false, isStderr: false)
+                   case .timedOut: self.appendBuildLog("macOS's verification took too long and was left: it runs when you first open the game.", isError: false, isStderr: false)
+                   case .failed(let why): self.appendBuildLog("macOS's verification did not finish (\(why)): it runs when you first open the game.", isError: false, isStderr: false)
                    }
                    self.finishBuild(status)
                }
@@ -1006,7 +1006,7 @@ public final class AppState {
             buildLaunchCheck = check
             isCheckingBuiltApp = true
             buildStageTotal = 0
-            buildStageName = "Built. Letting macOS check the game…"
+            buildStageName = "Built. Letting macOS verify the game…"
             buildStepName = ""
             buildFraction = nil
             buildETASeconds = nil

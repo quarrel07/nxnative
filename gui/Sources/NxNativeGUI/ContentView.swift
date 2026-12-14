@@ -486,9 +486,9 @@ struct ContentView: View {
                         Button(role: .destructive) {
                             state.cancelBuild()
                         } label: {
-                            Label(state.isCheckingBuiltApp ? "Skip Check" : "Cancel Build", systemImage: "xmark.circle.fill")
+                            Label(state.isCheckingBuiltApp ? "Skip Verification" : "Cancel Build", systemImage: "xmark.circle.fill")
                         }
-                        .help(state.isCheckingBuiltApp ? "The game is built. Without the check, macOS checks it when you first open it"
+                        .help(state.isCheckingBuiltApp ? "The game is built. If you skip this, macOS verifies it when you first open it"
                               : "Stop the running build; the queue goes on with the next")
                     }
                     Button {
@@ -813,7 +813,7 @@ struct ContentView: View {
                             canChangeIcon: state.canChangeIcon(game),
                             canRemoveFromLibrary: state.canRemoveFromLibrary(game),
                             canTrash: state.canTrash(game),
-                            rebuildLabel: rebuilding ? (state.isCheckingBuiltApp ? "Checking…" : "Rebuilding…")
+                            rebuildLabel: rebuilding ? (state.isCheckingBuiltApp ? "Verifying…" : "Rebuilding…")
                                 : queued ? "Rebuild (queued)"
                                 : state.isBuildBusy ? "Queue Rebuild"
                                 : state.freshness[game.id]?.needsRebuild == true ? "Rebuild (shaders out of date)" : "Rebuild",

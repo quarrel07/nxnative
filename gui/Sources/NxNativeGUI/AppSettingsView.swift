@@ -142,8 +142,8 @@ struct AppSettingsView: View {
 
                     GroupBox("After a Build") {
                         VStack(alignment: .leading, spacing: 8) {
-                            Toggle("Let macOS check the game right away", isOn: $state.checkAfterBuild)
-                            Text("macOS scans each new Mac game once, and large games take minutes. On: the scan is the build's last step, so the game opens without the wait. Its \u{201C}Verifying\u{201D} window may appear then. Off: macOS scans when you first open the game. Changing a game's icon also starts a scan.")
+                            Toggle("Let macOS verify the game right away", isOn: $state.checkAfterBuild)
+                            Text("macOS verifies each new Mac game once, and large games take minutes. On: this is the build's last step, so the game opens without the wait. Its \u{201C}Verifying\u{201D} window may appear then. Off: macOS verifies it when you first open the game. Changing a game's icon also makes macOS verify it again.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
