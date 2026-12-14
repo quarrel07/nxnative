@@ -607,4 +607,44 @@ final class BuildHistoryTests: XCTestCase {
         XCTAssertEqual(cleanedLegacy, .deleted(restoredLegacy.folder))
         XCTAssertFalse(fm.fileExists(atPath: legacyBuild.path))
     }
+
+    // Fork (quarrel07/nxnative): a finished build keeps its icon in the build folder and rebuilds from the build folder.
+    func testFinishedBuildKeepsIconAndSourceInTheBuildFolder() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("nx-keep-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let dump = root.appendingPathComponent("Dump", isDirectory: true)
+        let build = root.appendingPathComponent("0100F00000020000_build", isDirectory: true)
+        let version = build.appendingPathComponent("extract/v0", isDirectory: true)
+        try fm.createDirectory(at: version.appendingPathComponent("ExeFS"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: dump, withIntermediateDirectories: true)
+        let icon = dump.appendingPathComponent("cover.jpeg")
+        try Data([1, 2, 3]).write(to: icon)
+
+        var cfg = BuildJobConfig()
+        cfg.inputPath = dump.path
+        cfg.iconPath = icon.path
+
+        // No extract yet: the icon is copied, the source stays the dump.
+        var kept = BuildHistory.keepingInBuildFolder(cfg, buildFolder: build.path)
+        XCTAssertEqual(kept.iconPath, build.appendingPathComponent("cover.jpeg").path)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: kept.iconPath)), Data([1, 2, 3]))
+        XCTAssertEqual(kept.inputPath, dump.path)
+
+        // With the extracted game in place the build folder becomes the source; a newer icon replaces the copy.
+        try Data().write(to: version.appendingPathComponent("ExeFS/main.npdm"))
+        try Data().write(to: version.appendingPathComponent("RomFS.img"))
+        try Data([4, 5]).write(to: icon)
+        kept = BuildHistory.keepingInBuildFolder(cfg, buildFolder: build.path)
+        XCTAssertEqual(kept.inputPath, build.standardizedFileURL.path)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: kept.iconPath)), Data([4, 5]))
+
+        // The original icon gone: the copy in the build folder is used.
+        try fm.removeItem(at: icon)
+        XCTAssertEqual(BuildHistory.keepingInBuildFolder(cfg, buildFolder: build.path).iconPath, build.appendingPathComponent("cover.jpeg").path)
+
+        // A build that deletes its build folder afterwards is remembered as it was.
+        cfg.cleanAfterBuild = true
+        XCTAssertEqual(BuildHistory.keepingInBuildFolder(cfg, buildFolder: build.path), cfg)
+    }
 }

@@ -144,6 +144,46 @@ public struct BuildHistory: @unchecked Sendable {
         return root.appendingPathComponent(tid, isDirectory: true).appendingPathComponent(Self.fileName)
     }
 
+    /// Fork (quarrel07/nxnative): what a finished Mac build remembers for its rebuilds, made to depend only on its build folder.
+    /// - A custom icon is copied into the build folder (replacing an earlier copy of the same name) and the copy is remembered,
+    ///   so the original image can be moved or deleted. An icon already in the build folder is kept as it is.
+    /// - The build folder becomes the rebuild's source when it holds the extracted game (extract/v*/ExeFS/main.npdm and RomFS.img),
+    ///   so a rebuild no longer needs the dump, NSP or .nup it was built from. Building from those again is done from the main screen.
+    /// A build that deletes its build folder afterwards (Clean After Build) is remembered as it was.
+    public static func keepingInBuildFolder(_ config: BuildJobConfig, buildFolder: String, fileManager fm: FileManager = .default) -> BuildJobConfig {
+        guard !config.cleanAfterBuild else { return config }
+        var config = config
+        let folder = URL(fileURLWithPath: buildFolder, isDirectory: true).standardizedFileURL
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: folder.path, isDirectory: &isDir), isDir.boolValue else { return config }
+
+        let icon = config.iconPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !icon.isEmpty {
+            let source = URL(fileURLWithPath: icon).standardizedFileURL
+            let copy = folder.appendingPathComponent(source.lastPathComponent)
+            if source.deletingLastPathComponent().path == folder.path {
+                // already in the build folder
+            } else if fm.fileExists(atPath: source.path) {
+                let staging = folder.appendingPathComponent(".\(source.lastPathComponent).\(UUID().uuidString)")
+                if (try? fm.copyItem(at: source, to: staging)) != nil {
+                    _ = try? fm.removeItem(at: copy)
+                    if (try? fm.moveItem(at: staging, to: copy)) != nil { config.iconPath = copy.path } else { _ = try? fm.removeItem(at: staging) }
+                }
+            } else if fm.fileExists(atPath: copy.path) {
+                config.iconPath = copy.path   // the original is gone; a copy of the same name is in the build folder
+            }
+        }
+
+        let versions = (try? fm.contentsOfDirectory(at: folder.appendingPathComponent("extract", isDirectory: true), includingPropertiesForKeys: nil)) ?? []
+        let hasExtract = versions.contains { v in
+            v.lastPathComponent.hasPrefix("v")
+                && fm.fileExists(atPath: v.appendingPathComponent("ExeFS/main.npdm").path)
+                && fm.fileExists(atPath: v.appendingPathComponent("RomFS.img").path)
+        }
+        if hasExtract { config.inputPath = folder.path }
+        return config
+    }
+
     /// Records a completed build in one operation: Mac builds update the saved Mac rebuild recipe and cleanup record;
     /// iOS builds keep any existing Mac rebuild recipe intact while updating or clearing the latest cleanup folder
     /// together with the iOS configuration that produced it.
@@ -154,6 +194,8 @@ public struct BuildHistory: @unchecked Sendable {
         let folder = (trimmedFolder?.isEmpty == false) ? trimmedFolder : nil
 
         if config.platform == .macApp {
+            // Fork (quarrel07/nxnative): the build folder becomes self-contained, so a rebuild needs nothing outside it.
+            let config = folder.map { Self.keepingInBuildFolder(config, buildFolder: $0) } ?? config
             guard let configData = try? JSONEncoder().encode(config) else { return }
             defaults.set(configData, forKey: Self.keyPrefix + tid)
             defaults.removeObject(forKey: Self.folderConfigPrefix + tid)
