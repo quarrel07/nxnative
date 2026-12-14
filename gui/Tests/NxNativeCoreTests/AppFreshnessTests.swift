@@ -8,7 +8,7 @@ final class AppFreshnessTests: XCTestCase {
         switch args {
         case ["rev-parse", "--short=12", "HEAD"]: return (0, "aaaaaaaaaaaa\n")
         case ["merge-base", "--is-ancestor", "bbbbbbbbbbbb", "HEAD"]: return (0, "")
-        case ["rev-list", "--count", "bbbbbbbbbbbb..HEAD"]: return (0, "3\n")
+        case ["rev-list", "--count", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD"]: return (0, "3\n")
         case let a where a.first == "merge-base": return (1, "")
         default: return (128, "")
         }
@@ -90,9 +90,9 @@ final class AppFreshnessTests: XCTestCase {
         let history: CheckoutState.Git = { args in
             switch args {
             case ["merge-base", "--is-ancestor", "bbbbbbbbbbbb", "HEAD"]: return (0, "")
-            case ["rev-list", "bbbbbbbbbbbb..HEAD", "--", ".", spec, ":(exclude)gui"]: return (0, "")              // only other games' folders changed
-            case ["rev-list", "bbbbbbbbbbbb..HEAD", "--", "dm/games/0100000000000001"]: return (0, "")
-            case ["rev-list", "bbbbbbbbbbbb..HEAD", "--", "dm/games/0100000000000002"]: return (0, "c1\nc2\n")
+            case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD", "--", ".", spec, ":(exclude)gui"]: return (0, "")              // only other games' folders changed
+            case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD", "--", "dm/games/0100000000000001"]: return (0, "")
+            case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD", "--", "dm/games/0100000000000002"]: return (0, "c1\nc2\n")
             default: return (128, "")
             }
         }
@@ -101,12 +101,30 @@ final class AppFreshnessTests: XCTestCase {
         let shared: CheckoutState.Git = { args in
             switch args {
             case ["merge-base", "--is-ancestor", "bbbbbbbbbbbb", "HEAD"]: return (0, "")
-            case ["rev-list", "bbbbbbbbbbbb..HEAD", "--", ".", spec, ":(exclude)gui"]: return (0, "c1\nc3\n")
-            case ["rev-list", "bbbbbbbbbbbb..HEAD", "--", "dm/games/0100000000000002"]: return (0, "c1\nc2\n")
+            case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD", "--", ".", spec, ":(exclude)gui"]: return (0, "c1\nc3\n")
+            case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD", "--", "dm/games/0100000000000002"]: return (0, "c1\nc2\n")
             default: return (128, "")
             }
         }
         // c1 touches both its profile and a shared file: counted once
         XCTAssertEqual(checkout.freshness(appChain: "f0ec029c3651", appCommit: "bbbbbbbbbbbb", profile: "0100000000000002", git: shared), .behind(commits: 3))
+    }
+
+    /// After a fork update rebases our commits, an app's commit is no longer an ancestor of HEAD but git still has it:
+    /// it is compared by content (rebased copies don't count), not called another branch.
+    func testARebasedBuildIsComparedNotCalledAnotherBranch() {
+        let spec = CheckoutState.otherGamesPathspec
+        let rebased: CheckoutState.Git = { args in
+            switch args {
+            case ["merge-base", "--is-ancestor", "dddddddddddd", "HEAD"]: return (1, "")
+            case ["cat-file", "-e", "dddddddddddd^{commit}"]: return (0, "")
+            case ["rev-list", "--cherry-pick", "--right-only", "dddddddddddd...HEAD", "--", ".", spec, ":(exclude)gui"]: return (0, "u1\n")
+            case ["rev-list", "--cherry-pick", "--right-only", "dddddddddddd...HEAD", "--", "dm/games/0100000000000001"]: return (0, "")
+            default: return (128, "")
+            }
+        }
+        XCTAssertEqual(checkout.freshness(appChain: "f0ec029c3651", appCommit: "dddddddddddd", profile: "0100000000000001", git: rebased), .behind(commits: 1))
+        // a commit git doesn't have is still another branch
+        XCTAssertEqual(checkout.freshness(appChain: "f0ec029c3651", appCommit: "eeeeeeeeeeee", profile: "0100000000000001", git: rebased), .notInHistory(commit: "eeeeeeeeeeee"))
     }
 }

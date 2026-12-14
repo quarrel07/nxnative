@@ -39,6 +39,10 @@ update)
     fetch
     if [[ "$(git rev-list --count "$branch..upstream/main")" != "0" ]]; then
         echo "STAGE Rebasing fork-release onto upstream…"
+        # Keep the commit games were built from: the rebase gives our commits new hashes, and the app compares each game's
+        # commit with HEAD by content, which needs git to still have it (unreferenced commits are pruned after a while).
+        old="$(git rev-parse "$branch")"
+        git update-ref "refs/nxnative/built/$old" "$old"
         if ! git rebase --quiet upstream/main >/dev/null 2>&1; then
             files="$(git diff --name-only --diff-filter=U | tr '\n' ' ')"
             git rebase --abort

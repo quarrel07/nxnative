@@ -147,16 +147,24 @@ public struct CheckoutState: Equatable, Sendable {
         let commit = stripDirty(raw)
         if cleanHead.hasPrefix(commit) || commit.hasPrefix(cleanHead) { return .current }
         guard let ancestor = git(["merge-base", "--is-ancestor", commit, "HEAD"]) else { return .unknown }
-        guard ancestor.status == 0 else { return .notInHistory(commit: commit) }
+        if ancestor.status != 0 {
+            // Not in HEAD's history. Every fork update rebases our commits onto upstream, so an app built before it carries a
+            // commit that now exists only as an older copy: the same changes under another hash. While git still has that
+            // commit, compare by content below; only a commit git no longer has is from another branch as far as we can tell.
+            guard let known = git(["cat-file", "-e", "\(commit)^{commit}"]), known.status == 0 else { return .notInHistory(commit: commit) }
+        }
+        // The commits HEAD has that the app's commit doesn't, leaving out copies of the same change (--cherry-pick: a rebased
+        // commit counts as already built). For an ancestor this is exactly commit..HEAD.
+        let range = ["--cherry-pick", "--right-only", "\(commit)...HEAD"]
         if let profile, !profile.isEmpty {
-            guard let shared = git(["rev-list", "\(commit)..HEAD", "--", ".", Self.otherGamesPathspec, ":(exclude)gui"]),
+            guard let shared = git(["rev-list"] + range + ["--", ".", Self.otherGamesPathspec, ":(exclude)gui"]),
                   shared.status == 0,
-                  let own = git(["rev-list", "\(commit)..HEAD", "--", "dm/games/\(profile)"]), own.status == 0 else { return .unknown }
+                  let own = git(["rev-list"] + range + ["--", "dm/games/\(profile)"]), own.status == 0 else { return .unknown }
             let lines = { (s: String) in s.split(whereSeparator: \.isNewline).map(String.init) }
             let n = Set(lines(shared.output) + lines(own.output)).count
             return n == 0 ? .current : .behind(commits: n)
         }
-        guard let count = git(["rev-list", "--count", "\(commit)..HEAD"]), count.status == 0,
+        guard let count = git(["rev-list", "--count"] + range), count.status == 0,
               let n = Int(count.output.trimmingCharacters(in: .whitespacesAndNewlines)) else { return .unknown }
         return n == 0 ? .current : .behind(commits: n)
     }
