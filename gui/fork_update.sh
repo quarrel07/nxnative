@@ -25,11 +25,12 @@ check)
     echo "BEHIND $(git rev-list --count "$branch..upstream/main")"
     if [[ -n "$built" ]] && git cat-file -e "$built^{commit}" 2>/dev/null; then
         echo "LOCAL $(git rev-list --count "$built..$branch")"
+        git log --format='MINE %s' "$built..$branch"
     else
         echo "LOCAL 0"
     fi
     echo "UPSTREAM $(git rev-parse --short=12 upstream/main)"
-    git log --format='NOTE %s' -n 30 "$branch..upstream/main"
+    git log --format='NOTE %s' "$branch..upstream/main"
     ;;
 update)
     [[ "$(git symbolic-ref --short HEAD)" == "$branch" ]] || { echo "The checkout is on $(git symbolic-ref --short HEAD 2>/dev/null || echo a detached HEAD), not $branch." >&2; exit 2; }

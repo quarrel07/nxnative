@@ -7,11 +7,8 @@ struct AppUpdateSheetView: View {
     let onClose: () -> Void
 
     /// Built from our fork (quarrel07/nxnative): updates come from the checkout, not seedds' releases.
-    private var isFork: Bool { ForkUpdater.fork() != nil }
-
-    private var canReplaceInPlace: Bool {
-        AppUpdater.canReplaceInPlace(appURL: Bundle.main.bundleURL).ok
-    }
+    var isFork: Bool = ForkUpdater.fork() != nil
+    var canReplaceInPlace: Bool = AppUpdater.canReplaceInPlace(appURL: Bundle.main.bundleURL).ok
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -34,11 +31,12 @@ struct AppUpdateSheetView: View {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Spacer(minLength: 0)
-
             footer
+                .padding(.top, 4)
         }
         .padding(20)
+        // The sheet takes its height from what it shows, so nothing is cut off at the top or bottom.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
@@ -67,8 +65,8 @@ struct AppUpdateSheetView: View {
         case .available(let release):
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Text(isFork ? release.version : "Version \(release.version) is available")
-                        .font(.subheadline.weight(.semibold))
+                    Text(isFork ? release.version.prefix(1).uppercased() + release.version.dropFirst() : "Version \(release.version) is available")
+                        .font(.title3.weight(.semibold))
                     if let size = release.sizeBytes, size > 0 {
                         Text("(\(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)))")
                             .font(.caption)
@@ -77,21 +75,24 @@ struct AppUpdateSheetView: View {
                 }
 
                 Text(isFork
-                     ? "Updating rebases our patches (fork-release) onto upstream and builds NxNative.app from the result. If upstream changed the same code, nothing is changed and the update stops."
+                     ? "Update & Relaunch puts our changes on top of upstream's, builds NxNative.app and restarts it. If upstream changed the same code as one of our changes, nothing is changed and the update stops."
                      : "Updating NxNative.app also brings in the latest built-in nxnative build files so Rebuild Outdated can refresh your games.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if isFork, !release.notes.isEmpty {
-                    ScrollView {
-                        Text(release.notes)
-                            .font(.caption.monospaced())
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    let lines = release.notes.split(separator: "\n").map(String.init)
+                    Group {
+                        // Up to 12 lines: the box is as tall as the list. More: a fixed 260 pt box that scrolls, like macOS's own update notes.
+                        if lines.count > 12 {
+                            ScrollView { commitList(lines) }
+                                .frame(height: 260)
+                        } else {
+                            commitList(lines)
+                        }
                     }
-                    // A set height (one line of caption per commit, at most 10 shown before scrolling) so the sheet grows to fit the list.
-                    .frame(height: min(10, CGFloat(release.notes.split(separator: "\n").count)) * 16 + 6)
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
                 }
 
                 if !canReplaceInPlace {
@@ -159,6 +160,30 @@ struct AppUpdateSheetView: View {
                 }
             }
         }
+    }
+
+    /// "## " lines head a section; "• " lines are its commits.
+    private func commitList(_ lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
+                if line.hasPrefix("## ") {
+                    Text(line.dropFirst(3))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, i == 0 ? 0 : 8)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("•").foregroundStyle(.tertiary)
+                        Text(line.hasPrefix("• ") ? String(line.dropFirst(2)) : line)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.callout)
+                }
+            }
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
     }
 
     @ViewBuilder

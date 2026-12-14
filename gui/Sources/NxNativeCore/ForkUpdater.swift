@@ -22,12 +22,13 @@ public enum ForkUpdater {
     public static func check(_ fork: Fork) async throws -> AppReleaseInfo? {
         let (status, out, err) = try await run(fork, ["check", fork.checkout.path, fork.builtCommit], onLine: nil)
         guard status == 0 else { throw AppUpdateError.networkFailure(err.isEmpty ? "fork_update.sh check exited with \(status)." : err) }
-        var behind = 0, local = 0, upstream = "", notes: [String] = []
+        var behind = 0, local = 0, upstream = "", notes: [String] = [], mine: [String] = []
         for line in out.split(separator: "\n").map(String.init) {
             if line.hasPrefix("BEHIND ") { behind = Int(line.dropFirst(7)) ?? 0 }
             else if line.hasPrefix("LOCAL ") { local = Int(line.dropFirst(6)) ?? 0 }
             else if line.hasPrefix("UPSTREAM ") { upstream = String(line.dropFirst(9)) }
             else if line.hasPrefix("NOTE ") { notes.append("• " + line.dropFirst(5)) }
+            else if line.hasPrefix("MINE ") { mine.append("• " + line.dropFirst(5)) }
         }
         guard behind > 0 || local > 0 else { return nil }
         var parts: [String] = []
@@ -37,7 +38,21 @@ public enum ForkUpdater {
         let compare = URL(string: "https://github.com/quarrel07/nxnative/compare/fork-release...seedds:nxnative:main")!
         return AppReleaseInfo(tagName: "fork-release", version: parts.joined(separator: " and ") + " to bring in",
                               buildNumber: 0, assetName: "NxNative.app (built from \(fork.checkout.lastPathComponent))",
-                              downloadURL: compare, htmlURL: compare, notes: (behind > 0 && !upstream.isEmpty ? notes + ["upstream main \(upstream)"] : notes).joined(separator: "\n"))
+                              downloadURL: compare, htmlURL: compare, notes: releaseNotes(upstream: notes, upstreamHead: upstream, fork: mine))
+    }
+
+    /// The sheet's list: a "## " line heads each section (upstream's commits, then ours), "• " lines are its commits.
+    static func releaseNotes(upstream: [String], upstreamHead: String, fork: [String]) -> String {
+        var lines: [String] = []
+        if !upstream.isEmpty {
+            lines.append("## From upstream nxnative" + (upstreamHead.isEmpty ? "" : " (main \(upstreamHead.prefix(7)))"))
+            lines += upstream
+        }
+        if !fork.isEmpty {
+            lines.append("## Our fork's changes since this app was built")
+            lines += fork
+        }
+        return lines.joined(separator: "\n")
     }
 
     /// Rebases, builds and stages the new app beside `targetAppURL` (same volume, for the swap helper's atomic rename).
