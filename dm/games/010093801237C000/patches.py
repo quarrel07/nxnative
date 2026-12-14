@@ -99,7 +99,7 @@ def render_size(ctx):
     s = here()
     emit(ADRP(17, here(), ctx.state))
     for w in (0xbd401230, 0x1e2e1011, 0x1e312200,   # ldr s16,[x17,#0x10]; fmov s17,#1.0; fcmp s16,s17
-              0x540000cd):                         # b.le +6: the game's allocator
+              0x540000ed):                         # b.le +7: the game's allocator
         emit(w)
     emit(ADRP(0, here(), 0x1cc3d58)); emit(LDRX(0, 0, 0xd58 // 8))   # x0 = the word that holds the heap block's address
     emit(LDRX(0, 0, 0))                                                # x0 = the heap block
