@@ -9,7 +9,7 @@
 # Each getter keeps reading the game's word and then scales it: the getter's ret becomes a branch to a stub that multiplies w0 by the host's scale.
 # Each side is rounded to a multiple of 4. A scale of 1.0 or less, or none written, keeps the game's own sizes (the stubs then return exactly what the game's getters did).
 # Up to 3.0 (4800x2700); 2.4 = 3840x2160, 1.6 = 2560x1440.
-from nso_asm import ADRP, B
+from nso_asm import ADRP, B, BL, LDRX, ADDR
 
 BUILD = '646761f643afebb379edd5e6a5151af2'   # 2.1.0 (v327680) main
 
@@ -63,6 +63,26 @@ def render_size(ctx):
         emit(w)
     emit(B(here(), at + 8))
     ctx.put(at, [B(at, s)], '[local render scale] render target memory pool (208 MB) x the square of the host\'s render scale')
+
+    # Where the larger pool comes from: the game's own allocator for its GPU pools (an mspace in main's bss, the 300 MB, 1008 MB and 208 MB pools) has about
+    # 136 MB left, so a larger pool fails there (a null pool: a crash in the mspace's set-up). At startup the game takes its whole heap as one memory block
+    # (main+0x132544: SetMemoryHeapSize(total - used), AllocateMemoryBlock of all of it, the block's address in the word main+0x1cc3d58 points to) and builds its
+    # allocators in the first 0x4e700000 bytes only. The Switch's heap was 0x58800000 bytes; game.tsv gives 2 GB more, which nothing of the game's uses. Above a
+    # scale of 1.0, the pool's allocation (bl main+0x829f0 at main+0x153544) returns heap block + 0x58800000 instead: the 2 GB past the Switch's heap, up to
+    # 3.0 (1.83 GB). At 1.0 or less it calls the game's allocator as before
+    call = 0x153544
+    ctx.site(call, _le(f'{BL(call, 0x829f0):08x}'))
+    s = here()
+    emit(ADRP(17, here(), ctx.state))
+    for w in (0xbd401230, 0x1e2e1011, 0x1e312200,   # ldr s16,[x17,#0x10]; fmov s17,#1.0; fcmp s16,s17
+              0x540000cd):                         # b.le +6: the game's allocator
+        emit(w)
+    emit(ADRP(0, here(), 0x1cc3d58)); emit(LDRX(0, 0, 0xd58 // 8))   # x0 = the word that holds the heap block's address
+    emit(LDRX(0, 0, 0))                                                # x0 = the heap block
+    emit(0xd2ab1011)                                                   # mov x17,#0x58800000   the Switch's heap size
+    emit(ADDR(0, 0, 17)); emit(0xd65f03c0)                             # add x0,x0,x17; ret
+    emit(B(here(), 0x829f0))                                           # the game's allocator (a tail call: lr is the game's)
+    ctx.put(call, [BL(call, s)], '[local render scale] render target pool from the heap past the Switch\'s size when scaled')
 
     ctx.render_scale = 3   # the largest scale the stubs take (4800x2700)
 
