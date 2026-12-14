@@ -48,3 +48,71 @@ BINDING = [
      'why': "a lifetime race in the game's own completion task (its release slot serves this one vtable)",
      'checked': '1.0.0 (main+0x10ccfa0) and 1.1.0 (main+0x10cd070) structural match and rewrite parity offline; completion task race and release vtable in 1.1.0'},
 ]
+
+# [local experiment, not from upstream nxnative] Render size by the host's render scale (DM_RENDER_SCALE, state +0x10, written by the loader).
+# Docked, the game draws everything at 1920x1080, written as constants in six places: the graphics system's docked size and current docked render size
+# (main+0x1015a04: +0x6e30 and +0x6e40; every render target sized from the docked size reads +0x6e30), the window textures (main+0x101dbe0), the crop set when
+# the mode turns docked (main+0x10237d8, through main+0x10238c0), the docked viewport (1920.0x1080.0, main+0x1019808) and scissor (main+0x1019820), and four
+# full-screen textures (main+0x913a10, +0x913a68, +0x913ab0, +0x913af8, through main+0x1022be0). Each becomes the scaled size; handheld (1280x720) is not scaled.
+# Each side is rounded to a multiple of 4. A scale of 1.0 or less, or none written, keeps the game's own sizes.
+# Up to 3.0 (5760x3240); 2.0 = 3840x2160, 1.5 = 2880x1620.
+from nso_asm import ADRP, B
+import struct
+
+W0, H0 = 1920, 1080
+
+
+def _le(words): return ''.join(struct.pack('<I', w).hex() for w in words)
+
+
+def render_size(ctx):
+    here, emit, site, put = ctx.here, ctx.emit, ctx.site, ctx.put
+
+    def scale(d):   # wD = round(wD * scale / 4) * 4 when the host's scale is above 1.0; writes x17, s16, s17 and the flags
+        emit(ADRP(17, here(), ctx.state))
+        for w in (0xbd401230,                 # ldr s16,[x17,#0x10]   the host's render scale
+                  0x1e2e1011,                 # fmov s17,#1.0
+                  0x1e312200,                 # fcmp s16,s17
+                  0x540000ed,                 # b.le +7               1.0 or less, none written or NaN: the game's own
+                  0x1e230011 | d << 5,        # ucvtf s17,wD
+                  0x1e300a31,                 # fmul s17,s17,s16
+                  0x1e2a1010,                 # fmov s16,#0.25
+                  0x1e300a31,                 # fmul s17,s17,s16
+                  0x1e200220 | d,             # fcvtns wD,s17
+                  0x531e7400 | d << 5 | d):   # lsl wD,wD,#2
+            emit(w)
+
+    mov = lambda d, v: 0x52800000 | v << 5 | d                  # mov wD,#v
+    orr32 = lambda d, m: 0xaa008000 | m << 16 | d << 5 | d      # orr xD,xD,xM,lsl #32
+    tofloat = lambda d: (0x1e230011 | d << 5, 0x1e260220 | d)   # ucvtf s17,wD; fmov wD,s17
+
+    def packed(d, floats=False):   # xD = scaled 1920 | scaled 1080 << 32 (as two floats with floats); writes x16 too
+        emit(mov(d, W0)); scale(d)
+        if floats: [emit(w) for w in tofloat(d)]
+        emit(mov(16, H0)); scale(16)
+        if floats: [emit(w) for w in tofloat(16)]
+        emit(orr32(d, 16))
+
+    def stub(at, orig, back, why, body):
+        site(at, _le(orig)); s = here(); body(); emit(B(here(), back)); put(at, [B(at, s)], '[local render scale] ' + why)
+
+    # docked size and current docked render size: x8 = 1920 | 1080 << 32 (the game's mov/movk x9 = 1280x720 between them run in the stub)
+    stub(0x1015a04, [0xd280f008, 0xd280a009, 0xf2c05a09, 0xf2c08708], 0x1015a14, 'docked render size x the host\'s render scale',
+         lambda: (packed(8), emit(0xd280a009), emit(0xf2c05a09)))
+    stub(0x1019808, [0xd2a89e08, 0xf2e890e8], 0x1019810, 'docked viewport (1920.0x1080.0) x the host\'s render scale', lambda: packed(8, floats=True))
+    stub(0x1019820, [0xd280f008, 0xf2c08708], 0x1019828, 'docked scissor x the host\'s render scale', lambda: packed(8))
+    stub(0x101dbe0, [0xd280f008, 0xf2c08708], 0x101dbe8, 'window texture size x the host\'s render scale', lambda: packed(8))
+    # mode turns docked: w1, w2 = 1920, 1080, then the shared tail (b main+0x102376c)
+    stub(0x10237d8, [0x32190fe1, 0x52808702, 0x17ffffe3], 0x102376c, 'docked crop x the host\'s render scale',
+         lambda: (emit(mov(1, W0)), scale(1), emit(mov(2, H0)), scale(2)))
+    # four full-screen textures: w0 = w2 = 1920, w1 = x3 = 1080, then the game's bl
+    for at in (0x913a10, 0x913a68, 0x913ab0, 0x913af8):
+        stub(at, [0x52808701, 0x32190fe0, 0x32190fe2, 0xaa0103e3], at + 16, 'full-screen texture size x the host\'s render scale',
+             lambda: (emit(mov(0, W0)), scale(0), emit(mov(1, H0)), scale(1), emit(0x2a0003e2), emit(0xaa0103e3)))   # mov w2,w0; mov x3,x1
+
+    ctx.render_scale = 3   # the largest scale the stubs take (5760x3240)
+
+
+FRAME_STEP = {'909e904af78ac1b8deefe97ab2ccdb51': render_size}
+BINDING.append({'what': 'render size by the host render scale', 'now': 'build', 'goal': 'build', 'purpose': 'local experiment',
+                'why': 'six 1920x1080 constants of this build; a local experiment, kept to the build it was checked on'})
