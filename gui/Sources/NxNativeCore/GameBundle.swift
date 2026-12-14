@@ -27,6 +27,8 @@ public struct GameBundle: Identifiable, Hashable, Sendable {
     public let supportsPrewarmUpload: Bool
 
     public var canUpdatePrewarm: Bool { launcherCommands.contains("update-prewarm") }
+    /// Whether the launcher has `--preflight`, which exits at once (`LaunchCheck`).
+    public var canPreflight: Bool { launcherCommands.contains("preflight") }
     public let iconURL: URL?
     public let iconModificationDate: Date?
     public let launcherJSONURL: URL?

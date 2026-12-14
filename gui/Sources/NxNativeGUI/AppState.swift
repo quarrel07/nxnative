@@ -75,6 +75,10 @@ public final class AppState {
     public var buildsFolder: String {
         didSet { defaults.set(buildsFolder, forKey: Keys.buildsFolder) }
     }
+    /// Whether macOS checks a game right after a build or an icon change (`LaunchCheck`), not at its next start.
+    public var checkAfterBuild: Bool {
+        didSet { defaults.set(checkAfterBuild, forKey: Keys.checkAfterBuild) }
+    }
 
     // Library & Running Sessions
     public var games: [GameBundle] = []
@@ -99,6 +103,11 @@ public final class AppState {
     public private(set) var finishedBuilds: [FinishedBuild] = []
     /// True while a build-folder deletion (manual or post-build) is running so builds queue until it finishes.
     public private(set) var isCleaningBuildFolder = false
+    /// macOS's check of the app just built, the running build's last step (`handleBuildCompletion`).
+    private var buildLaunchCheck: LaunchCheck?
+    public private(set) var isCheckingBuiltApp = false
+    /// The checks after an icon change, by game: in the background, holding nothing up.
+    private var iconLaunchChecks: [String: LaunchCheck] = [:]
     private let buildHistory = BuildHistory()
     public var isBuilding = false
     public var buildStageIndex = 0
@@ -140,6 +149,7 @@ public final class AppState {
         static let globalCloudFolder = "gui.globalCloudFolder"
         static let appsFolder = "gui.appsFolder"
         static let buildsFolder = "gui.buildsFolder"
+        static let checkAfterBuild = "gui.checkAfterBuild"
     }
 
     public init() {
@@ -195,6 +205,7 @@ public final class AppState {
         self.globalCloudSavesFolder = UserDefaults.standard.string(forKey: Keys.globalCloudFolder) ?? ""
         self.appsFolder = UserDefaults.standard.string(forKey: Keys.appsFolder) ?? ""
         self.buildsFolder = UserDefaults.standard.string(forKey: Keys.buildsFolder) ?? ""
+        self.checkAfterBuild = UserDefaults.standard.object(forKey: Keys.checkAfterBuild) as? Bool ?? true
 
         self.buildConfig.keysPath = resolvedKeys
         if !resolvedKeys.isEmpty && resolvedKeys != savedKeys {
@@ -436,6 +447,7 @@ public final class AppState {
     /// and persisting a PNG copy in Application Support so future Rebuilds keep the custom icon.
     public func changeIcon(of game: GameBundle, to imageURL: URL) {
         guard canChangeIcon(game) else { return }
+        stopIconLaunchCheck(game.id)
         iconChangeError = nil
         changingIconGameIDs.insert(game.id)
         let appURL = game.appURL
@@ -464,6 +476,14 @@ public final class AppState {
                         if self.selectedGameForSheet?.id == game.id {
                             self.selectedGameForSheet = refreshed
                         }
+                        // Signed again, the app is new to macOS.
+                        if self.checkAfterBuild {
+                            let gameID = game.id
+                            self.iconLaunchChecks[gameID] = LaunchCheck.start(refreshed) { [weak self] outcome in
+                                guard outcome != .stopped else { return }   // its entry is already gone or replaced
+                                Task { @MainActor in self?.iconLaunchChecks[gameID] = nil }
+                            }
+                        }
                     }
                 }
             } catch {
@@ -474,6 +494,10 @@ public final class AppState {
                 }
             }
         }
+    }
+
+    private func stopIconLaunchCheck(_ gameID: String) {
+        iconLaunchChecks.removeValue(forKey: gameID)?.stop()
     }
 
     public func removePinnedApp(_ game: GameBundle) {
@@ -487,6 +511,7 @@ public final class AppState {
     /// Moves `game`'s `.app` bundle to the macOS Trash off the main thread, leaving saves, cheats, and settings intact.
     public func trashGame(_ game: GameBundle) {
         guard canTrash(game) else { return }
+        stopIconLaunchCheck(game.id)
         trashError = nil
         trashingGameIDs.insert(game.id)
         let appURL = game.appURL
@@ -618,6 +643,7 @@ public final class AppState {
             skip(job, "Skipped: the game was running.")
             return
         }
+        if let appPath = job.appPath { stopIconLaunchCheck(appPath) }
 
         let config = job.config
         let errors = config.validationErrors(repoRoot: repoURL, pythonExecutable: pythonPath)
@@ -878,9 +904,13 @@ public final class AppState {
         }
     }
 
-    /// Stops the running build; the queue goes on with the next.
+    /// Stops the running build, or only macOS's check once the app is built; the queue goes on with the next.
     public func cancelBuild() {
         guard isBuilding else { return }
+        if isCheckingBuiltApp {
+            buildLaunchCheck?.stop()
+            return
+        }
         appendBuildLog("Cancelling build (sending SIGTERM)…", isError: false, isStderr: false)
         buildRunner.cancel()
     }
@@ -942,6 +972,50 @@ public final class AppState {
     }
 
     private func handleBuildCompletion(_ status: BuildExitStatus) {
+        if status.isSuccess {   // recorded before macOS's check: quitting during it loses nothing
+            let detected = buildDetectedGame
+            if let tid = detected?.titleID, let finished = currentBuild {
+                let remember = finished.remember ?? finished.config
+                buildHistory.recordCompletedBuild(remember, buildFolder: detected?.buildPath, titleID: tid)
+            }
+            if let outPath = detected?.outPath {
+                let outURL = URL(fileURLWithPath: outPath)
+                if outURL.pathExtension.lowercased() == "app" {
+                    _ = addAppBundle(at: outURL)
+                }
+            }
+        }
+        // The app is in place: macOS checks it now, as the build's last step, and the build then ends as it would have.
+        if status.isSuccess, checkAfterBuild, !isCheckingBuiltApp, let jobID = currentBuild?.id,
+           let outPath = buildDetectedGame?.outPath,
+           let app = GameBundle.inspect(appURL: URL(fileURLWithPath: outPath)),
+           let check = LaunchCheck.start(app, onEnd: { [weak self] outcome in
+               Task { @MainActor in
+                   guard let self, self.currentBuild?.id == jobID, self.isCheckingBuiltApp else { return }
+                   self.buildLaunchCheck = nil
+                   self.isCheckingBuiltApp = false
+                   switch outcome {
+                   case .passed: self.appendBuildLog("macOS checked the game: it opens without the wait.", isError: false, isStderr: false)
+                   case .stopped: self.appendBuildLog("Check skipped: macOS checks the game when you first open it.", isError: false, isStderr: false)
+                   case .timedOut: self.appendBuildLog("macOS's check took too long and was left: it runs when you first open the game.", isError: false, isStderr: false)
+                   case .failed(let why): self.appendBuildLog("macOS's check did not finish (\(why)): it runs when you first open the game.", isError: false, isStderr: false)
+                   }
+                   self.finishBuild(status)
+               }
+           }) {
+            buildLaunchCheck = check
+            isCheckingBuiltApp = true
+            buildStageTotal = 0
+            buildStageName = "Built. Letting macOS check the game…"
+            buildStepName = ""
+            buildFraction = nil
+            buildETASeconds = nil
+            return
+        }
+        finishBuild(status)
+    }
+
+    private func finishBuild(_ status: BuildExitStatus) {
         isBuilding = false
         buildExitStatus = status
         let finished = currentBuild
@@ -955,25 +1029,17 @@ public final class AppState {
         var cleanAfter: (tid: String, name: String, target: CleanableBuildTarget)?
         if status.isSuccess {
             buildFraction = 1.0
-            if let tid = detected?.titleID, let finished {
+            // The build is recorded and its app added in handleBuildCompletion, before macOS's check.
+            if let tid = detected?.titleID, let finished, finished.config.cleanAfterBuild,
+               let buildPath = detected?.buildPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !buildPath.isEmpty {
                 let remember = finished.remember ?? finished.config
-                buildHistory.recordCompletedBuild(remember, buildFolder: detected?.buildPath, titleID: tid)
-                if finished.config.cleanAfterBuild,
-                   let buildPath = detected?.buildPath?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   !buildPath.isEmpty {
-                    let url = URL(fileURLWithPath: buildPath)
-                    cleanAfter = (
-                        tid,
-                        detected?.name ?? tid,
-                        CleanableBuildTarget(folder: url, config: remember, identity: BuildFolderIdentity.capture(at: url))
-                    )
-                }
-            }
-            if let outPath = detected?.outPath {
-                let outURL = URL(fileURLWithPath: outPath)
-                if outURL.pathExtension.lowercased() == "app" {
-                    _ = addAppBundle(at: outURL)
-                }
+                let url = URL(fileURLWithPath: buildPath)
+                cleanAfter = (
+                    tid,
+                    detected?.name ?? tid,
+                    CleanableBuildTarget(folder: url, config: remember, identity: BuildFolderIdentity.capture(at: url))
+                )
             }
             refreshCleanableBuildFolders()
         }

@@ -272,7 +272,7 @@ struct GameDetailView: View {
                             missingSourcePath = path
                         }
                     } label: {
-                        Label(rebuilding ? "Rebuilding…" : queued ? "Rebuild (queued)" : state.isBuildBusy ? "Queue Rebuild" : "Rebuild",
+                        Label(rebuilding ? (state.isCheckingBuiltApp ? "Checking…" : "Rebuilding…") : queued ? "Rebuild (queued)" : state.isBuildBusy ? "Queue Rebuild" : "Rebuild",
                               systemImage: "hammer")
                     }
                     .tint(state.freshness[game.id]?.needsRebuild == true ? .orange : nil)

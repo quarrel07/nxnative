@@ -318,6 +318,9 @@ static int resolve_save_env(const char *sup) {
 }
 
 int main(int argc, char **argv) {
+    // A front end's request (docs/frontends.md, DMLauncherCommands): start and do nothing. macOS scans every file of an ad hoc signed app the first time it runs, minutes for a large game,
+    // and keeps the result until the app changes, so a run right after the build leaves the player's first start without that wait
+    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--preflight")) return 0;
     char self[PATH_MAX], exe[PATH_MAX]; uint32_t n = sizeof self;
     if (_NSGetExecutablePath(self, &n) || !realpath(self, exe)) return 1;
     char contents[PATH_MAX], res[PATH_MAX], host[PATH_MAX], dm[PATH_MAX], romfs[PATH_MAX], p[PATH_MAX];

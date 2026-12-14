@@ -313,8 +313,9 @@ class PackReuse(unittest.TestCase):
     def test_launcher_commands_capability(self):
         # a front end runs <launcher> --update-prewarm only for an app that lists it: an older launcher ignores the argument and starts the game (docs/frontends.md, Starting a game)
         self.args.settings = None
-        self.assertEqual(pack_app.info_plist(self.args, '26.6', False)['DMLauncherCommands'], ['update-prewarm'])
+        self.assertEqual(pack_app.info_plist(self.args, '26.6', False)['DMLauncherCommands'], ['update-prewarm', 'preflight'])
         self.assertIn('"--update-prewarm"', (REPO / 'dm/mac/launcher.c').read_text())   # the command the key promises
+        self.assertIn('"--preflight"', (REPO / 'dm/mac/launcher.c').read_text())
 
     def test_icon_is_cut_to_its_centre_square_not_stretched(self):   # a front end's cover for a dump may be box art (302x372); square icons skip the crop
         self.icon_dims = (302, 372)
@@ -1637,6 +1638,12 @@ class App(unittest.TestCase):
             pack_app.pack(a)
         self.assertTrue((self.tmp / 'Copy.app/Contents/PlugIns/GameData.bundle/Contents/Resources/romfs/region_common/audio/edward.bfsar').is_file())
         self.assertFalse((self.tmp / 'Copy.app/Contents/stale').exists()); self.assertFalse((self.tmp / 'Copy.app/Contents/Resources/AppIcon.icns').exists())
+
+    def test_preflight_does_nothing(self):   # a front end's run after a build, for macOS's first-run scan (docs/frontends.md, Starting a game)
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as home:
+            r = subprocess.run([Path(self.app) / 'Contents/MacOS/nxnative', '--preflight'], env={'HOME': home, 'PATH': '/usr/bin:/bin'}, capture_output=True, text=True, timeout=120)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, '', ''))
+            self.assertFalse(list(Path(home).rglob('*.log')) or (Path(home) / 'Library/Application Support/nxnative').exists())   # no log rolled, no save folder, no game
 
     def test_update_prewarm_cli_unavailable_for_non_nvn_and_multi_program(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as d:
