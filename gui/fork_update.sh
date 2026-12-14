@@ -17,6 +17,7 @@ cd "$repo"
 branch="fork-release"
 
 fetch() { git fetch --quiet upstream main; }
+gui_build_args() { echo --build-system native -Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker 15.0; }
 
 case "$mode" in
 check)
@@ -48,7 +49,9 @@ update)
     echo "STAGE Building NxNative.app…"
     log="$repo/gui/dist/fork_update.log"; mkdir -p "$repo/gui/dist"
     # --build-system native: the default Swift Build engine is stopped by the 16 GB per-file cap on this Mac (SIGXFSZ, exit 153).
-    if ! ./gui/build_app.sh --build-system native >"$log" 2>&1; then
+    # -platform_version macos 15.0 15.0: the official release (Swift Build) records SDK 15.0 in the app, and SwiftUI lays the
+    # app out by that number; the native build system records the real SDK (27.2), which changes the layout.
+    if ! ./gui/build_app.sh $(gui_build_args) >"$log" 2>&1; then
         echo "Building NxNative.app failed; the log is $log:" >&2; tail -5 "$log" >&2; exit 4
     fi
     # Backup on GitHub (best effort): main mirrors upstream, fork-release holds our patches.
