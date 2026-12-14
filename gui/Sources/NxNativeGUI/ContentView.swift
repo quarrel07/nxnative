@@ -429,13 +429,20 @@ struct ContentView: View {
                     Label("Build a Game", systemImage: "hammer.fill")
                         .font(.headline)
                     Spacer()
-                    Picker("Target", selection: $state.buildConfig.platform) {
-                        ForEach(BuildPlatform.allCases) { p in
-                            Text(p.shortName).tag(p)
+                    // The "Target" label beside the picker, outside its 200 pt: on SDK 27.2 a segmented picker draws its label inside its
+                    // own frame, which squeezed it to "Tar-get".
+                    HStack(spacing: 8) {
+                        Text("Target")
+                        Picker("Target", selection: $state.buildConfig.platform) {
+                            ForEach(BuildPlatform.allCases) { p in
+                                Text(p.shortName).tag(p)
+                            }
                         }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 200)
                     }
-                    .pickerStyle(.segmented)
-                    .frame(width: 200)
+                    .fixedSize()
                 }
 
                 // Input & Keys row
