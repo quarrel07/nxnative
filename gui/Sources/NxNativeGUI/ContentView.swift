@@ -1083,10 +1083,14 @@ private struct SimpleGameCard: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(game.name)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // Every card the height of a two-line title, used or not, so all tiles are the same size: a hidden two-line text of the
+                // same font sets the height (lineLimit's reservesSpace came out 1 pt short of a real second line)
+                ZStack(alignment: .topLeading) {
+                    Text("A\nA").hidden()
+                    Text(game.name).lineLimit(2)
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .topLeading)
                 Text("v\(game.version) · \(game.titleID)")
                     .font(.caption2.monospaced())
                     .foregroundStyle(.secondary)
