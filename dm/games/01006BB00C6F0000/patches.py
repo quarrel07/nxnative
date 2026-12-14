@@ -54,6 +54,7 @@ BINDING = [
 # (main+0x1015a04: +0x6e30 and +0x6e40; every render target sized from the docked size reads +0x6e30), the window textures (main+0x101dbe0), the crop set when
 # the mode turns docked (main+0x10237d8, through main+0x10238c0), the docked viewport (1920.0x1080.0, main+0x1019808) and scissor (main+0x1019820), and four
 # full-screen textures (main+0x913a10, +0x913a68, +0x913ab0, +0x913af8, through main+0x1022be0). Each becomes the scaled size; handheld (1280x720) is not scaled.
+# The docked 3D size, which the game keeps below the output by its dynamic-resolution level, is scaled the same way (see "The 3D size").
 # Each side is rounded to a multiple of 4. A scale of 1.0 or less, or none written, keeps the game's own sizes.
 # Up to 3.0 (5760x3240); 2.0 = 3840x2160, 1.5 = 2880x1620.
 from nso_asm import ADRP, B
@@ -110,21 +111,22 @@ def render_size(ctx):
         stub(at, [0x52808701, 0x32190fe0, 0x32190fe2, 0xaa0103e3], at + 16, 'full-screen texture size x the host\'s render scale',
              lambda: (emit(mov(0, W0)), scale(0), emit(mov(1, H0)), scale(1), emit(0x2a0003e2), emit(0xaa0103e3)))   # mov w2,w0; mov x3,x1
 
-    # The 3D size: after that, a setup step (main+0xab00) writes the sizes the game draws its 3D at: handheld 1024x576 (+0x6e38) and docked 1408x792 (+0x6e40),
-    # below the 1920x1080 it outputs. Above a scale of 1.0 the docked 3D size becomes the scaled 1920x1080 (2.0: 3840x2160), so the 3D is drawn at the output's
-    # size; at 1.0 or less it stays the game's 1408x792. mov x8,#1408 at main+0xab44 branches to the stub, which comes back to the game's adrp at main+0xab48;
-    # its movk x8,#792,lsl #32 at main+0xab50 becomes a nop (the stub makes all of x8)
-    site(0xab44, _le([0xd280b008])); site(0xab50, _le([0xf2c06308]))
-    s = here()
-    emit(ADRP(17, here(), ctx.state))
-    for w in (0xbd401230, 0x1e2e1011, 0x1e312200):   # ldr s16,[x17,#0x10]; fmov s17,#1.0; fcmp s16,s17
-        emit(w)
-    ble = here(); emit(0x5400000d | 27 << 5)         # b.le +27: the game's size (packed is 25 words, then the branch back)
-    packed(8); emit(B(here(), 0xab48))
-    own = here(); emit(0xd280b008); emit(0xf2c06308); emit(B(here(), 0xab48))   # mov x8,#1408; movk x8,#792,lsl #32
-    assert own - ble == 27 * 4, 'docked 3D size stub: b.le must reach the game\'s size'
-    put(0xab44, [B(0xab44, s)], '[local render scale] docked 3D size (1408x792) -> the scaled output size')
-    put(0xab50, [0xd503201f], '[local render scale] the stub makes the docked 3D size: nop')
+    # The 3D size. The game draws its 3D below the size it outputs, by a dynamic-resolution level: main+0x1023ce0 (graphics system, level, its 3D targets)
+    # works out height = 1080 - 36 x level and width = height x 16/9, stores them as the docked 3D size (+0x6e40/+0x6e44, level at +0x6e4c) when the
+    # mode at +0x56a8 is docked (else the handheld one, +0x6e38/+0x6e3c), then resizes every 3D target to it (each clamps to the size it was made at,
+    # main+0x1026ee0). Docked it runs with level 8: 1408x792, the size every 3D target was traced being created at (DM_NVN_SIZECALL, 2.0 run).
+    # Docked, both sides are scaled by the host's render scale before they are stored (2.0: 2816x1584), so the 3D keeps the game's own ratio to the
+    # scaled output; handheld and a scale of 1.0 or less keep the game's sizes. mov w11,#0x6e4c at main+0x1023d5c (docked branch, w10 = width,
+    # w8 = height) branches to the stub, which runs it and comes back to main+0x1023d60.
+    stub(0x1023d5c, [0x528dc98b], 0x1023d60, 'docked 3D size (dynamic-resolution level) x the host\'s render scale',
+         lambda: (scale(10), scale(8), emit(0x528dc98b)))
+    # The setup step main+0xab00 writes the first docked 3D size (1408x792, +0x6e40) before any level is set: scaled the same way, so it matches.
+    # mov x8,#1408 at main+0xab44 branches to the stub, which comes back to the game's adrp at main+0xab48; its movk x8,#792,lsl #32 at main+0xab50
+    # becomes a nop (the stub makes all of x8)
+    site(0xab50, _le([0xf2c06308]))
+    stub(0xab44, [0xd280b008], 0xab48, 'first docked 3D size (1408x792) x the host\'s render scale',
+         lambda: (emit(mov(8, 1408)), scale(8), emit(mov(16, 792)), scale(16), emit(orr32(8, 16))))
+    put(0xab50, [0xd503201f], '[local render scale] the stub makes the first docked 3D size: nop')
 
     ctx.render_scale = 3   # the largest scale the stubs take (5760x3240)
 
