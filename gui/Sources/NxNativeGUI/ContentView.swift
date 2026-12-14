@@ -94,7 +94,7 @@ struct ContentView: View {
             AppUpdateSheetView(state: state) {
                 state.showingUpdateSheet = false
             }
-            .frame(width: 520)
+            .frame(width: 600)
         }
         .alert("Unable to Launch Game", isPresented: Binding(
             get: { state.launchErrorMessage != nil },

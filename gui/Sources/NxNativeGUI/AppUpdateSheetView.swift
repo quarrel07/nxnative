@@ -10,33 +10,35 @@ struct AppUpdateSheetView: View {
     var isFork: Bool = ForkUpdater.fork() != nil
     var canReplaceInPlace: Bool = AppUpdater.canReplaceInPlace(appURL: Bundle.main.bundleURL).ok
 
+    // Laid out like the standard macOS app update window (Sparkle's): the app's icon on the left; title, question, the
+    // release notes in a bordered box that scrolls, and the buttons on the right.
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                Image(systemName: "arrow.down.app.fill")
-                    .font(.system(size: 32))
-                    .foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Software Update")
-                        .font(.headline)
-                    Text("Installed: \(state.currentAppVersion)")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+        HStack(alignment: .top, spacing: 16) {
+            Image(nsImage: NSApplication.shared.applicationIconImage)
+                .resizable()
+                .frame(width: 64, height: 64)
+            VStack(alignment: .leading, spacing: 12) {
+                if state.updateStatus.availableRelease == nil {
+                    Text(stateTitle).font(.headline)
                 }
-                Spacer()
+                content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                footer
+                    .padding(.top, 4)
             }
-
-            Divider()
-
-            content
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            footer
-                .padding(.top, 4)
         }
         .padding(20)
         // The sheet takes its height from what it shows, so nothing is cut off at the top or bottom.
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The headline for every state but an available update (which has its own).
+    private var stateTitle: String {
+        switch state.updateStatus {
+        case .upToDate: return "You're up to date!"
+        case .failed: return "Update failed"
+        default: return "Software Update"
+        }
     }
 
     @ViewBuilder
@@ -58,42 +60,36 @@ struct AppUpdateSheetView: View {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
-                Text("NxNative.app is up to date (\(current)).")
+                Text("NxNative \(current) is the newest version available.")
                     .font(.subheadline)
             }
 
         case .available(let release):
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    Text(isFork ? release.version.prefix(1).uppercased() + release.version.dropFirst() : "Version \(release.version) is available")
-                        .font(.title3.weight(.semibold))
-                    if let size = release.sizeBytes, size > 0 {
-                        Text("(\(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                Text("A new version of NxNative is available!")
+                    .font(.headline)
+                Text(isFork
+                     ? "\(release.version.prefix(1).uppercased() + release.version.dropFirst()) (installed: \(state.currentAppVersion)). Would you like to install it now?"
+                     : "NxNative \(release.version) is now available (installed: \(state.currentAppVersion)). Would you like to install it now?")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if isFork, !release.notes.isEmpty {
+                    Text("Release Notes:")
+                        .font(.callout.weight(.semibold))
+                        .padding(.top, 4)
+                    ScrollView { commitList(release.notes.split(separator: "\n").map(String.init)) }
+                        .frame(height: 220)
+                        .background(Color(nsColor: .textBackgroundColor))
+                        .overlay(Rectangle().strokeBorder(Color(nsColor: .separatorColor)))
                 }
 
                 Text(isFork
-                     ? "Update & Relaunch puts our changes on top of upstream's, builds NxNative.app and restarts it. If upstream changed the same code as one of our changes, nothing is changed and the update stops."
+                     ? "Installing puts our changes on top of upstream's, builds NxNative.app and relaunches it. If upstream changed the same code as one of our changes, nothing is changed and the update stops."
                      : "Updating NxNative.app also brings in the latest built-in nxnative build files so Rebuild Outdated can refresh your games.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-
-                if isFork, !release.notes.isEmpty {
-                    let lines = release.notes.split(separator: "\n").map(String.init)
-                    Group {
-                        // Up to 12 lines: the box is as tall as the list. More: a fixed 260 pt box that scrolls, like macOS's own update notes.
-                        if lines.count > 12 {
-                            ScrollView { commitList(lines) }
-                                .frame(height: 260)
-                        } else {
-                            commitList(lines)
-                        }
-                    }
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-                }
 
                 if !canReplaceInPlace {
                     Text("This copy cannot be replaced in place (for example, it is running outside a writable Applications folder). Downloading will open the verified DMG so you can drag NxNative.app into Applications.")
@@ -216,12 +212,13 @@ struct AppUpdateSheetView: View {
                     .keyboardShortcut(.defaultAction)
 
             case .available(let release):
-                Button("Later", action: onClose)
+                Button("Remind Me Later", action: onClose)
                     .keyboardShortcut(.cancelAction)
-                Button(canReplaceInPlace ? "Update & Relaunch" : "Download DMG") {
+                Button(canReplaceInPlace ? "Install Update" : "Download DMG") {
                     state.installUpdate(release)
                 }
                 .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
                 .disabled(state.isBuildBusy || !state.runningGameIDs.isEmpty)
 
             case .downloading:
