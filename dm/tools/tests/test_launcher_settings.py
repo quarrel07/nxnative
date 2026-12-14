@@ -333,8 +333,9 @@ class LauncherSettingsTests(unittest.TestCase):
                 with self.assertRaises(SystemExit): settings.render_base(profile)
 
     def test_render_scale_reaches_the_stubs_largest_scale(self):
-        """The rewriter writes a render-scale stub's largest scale as RENDER_SCALE: 1 keeps the table's range (a stub that only lowers the size), 3 raises its top (Hades II)"""
-        for value, top in (('1', 1.0), ('3', 3.0)):
+        """The rewriter writes a render-scale stub's largest scale as RENDER_SCALE: 1 keeps the table's range (a stub that only lowers the size), 3 raises its top (Hades II),
+        and RENDER_SCALE_TENTHS gives one that is not whole (Link's Awakening: 3.1)"""
+        for value, top in (('1', 1.0), ('3', 3.0), ('3\n# RENDER_SCALE_TENTHS\t0x1f', 3.1)):
             with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp, \
                     patch.object(settings.nacp, 'languages', return_value=['en-US']), patch.dict(os.environ, {'GFXAPI': 'nvn'}):
                 (Path(tmp) / 'main.fixups.tsv').write_text(f'# RENDER_SCALE\t{value}\n')

@@ -56,7 +56,7 @@ BINDING = [
 # full-screen textures (main+0x913a10, +0x913a68, +0x913ab0, +0x913af8, through main+0x1022be0). Each becomes the scaled size; handheld (1280x720) is not scaled.
 # The docked 3D size, which the game keeps below the output by its dynamic-resolution level, becomes the scaled output size (see "The 3D size").
 # Each side is rounded to a multiple of 4. A scale of 1.0 or less, or none written, keeps the game's own sizes.
-# Up to 3.0 (5760x3240); 2.0 = 3840x2160, 1.5 = 2880x1620.
+# Up to 3.1 (5952x3348); 2.0 = 3840x2160, 1.5 = 2880x1620.
 from nso_asm import ADRP, B
 import struct
 
@@ -151,7 +151,10 @@ def render_size(ctx):
     # main+0xaa40) and places its render targets in it itself. Sized for 1920x1080: with the docked size scaled, the targets overlap (on the title the
     # bloom passes sample their own targets: the "Press L+R" logo comes out see-through and the copyright line is lost). The pool grows with the square
     # of the scale, rounded up to 4 KB; the graphics heap it is carved from (0x2ed80000, 750 MB, set at main+0xaa6c and again where the heap is built,
-    # main+0xfedb20) grows by the same amount (2.0: a 1.24 GB pool in a 1.97 GB heap). At 1.0 or less both keep the game's sizes.
+    # main+0xfedb20) grows by the same amount (2.0: a 1.66 GB pool in a 1.97 GB heap; 3.1: 3.98 GB in 4.30 GB). At 1.0 or less both keep the game's sizes.
+    # The game keeps the pool's size in 32 bits where it makes the pool (main+0xfe0dbc), unsigned, so it must stay below 4 GB: up to a scale of 3.108. It reads it
+    # from its settings as a signed 32-bit number (ldrsw at main+0x101d8cc), negative from 2 GB on: read whole instead (it is stored as 64 bits). The heap's size
+    # is taken as 64 bits where the heap is allocated and built; its 32-bit copy (graphics system +0xb0) only answers the heap's size getter (main+0xff1a70).
     def pool(d):   # wD = 0x1a800000, x scale squared rounded up to 4 KB above 1.0 (writes x17, s16, s17 and the flags)
         emit(0x52a35000 | d)                              # mov wD,#0x1a800000
         emit(ADRP(17, here(), ctx.state))
@@ -165,12 +168,15 @@ def render_size(ctx):
                   0x53144c00 | d << 5 | d):               # lsl wD,wD,#12
             emit(w)
     for at, d in ((0xaa6c, 1), (0xfedb20, 2)):   # mov wD,#0x2ed80000 -> the pool's size + 0x14580000 (the rest of the game's heap)
-        site(at, _le([0x52a5db00 | d])); s = here(); pool(d); emit(0x52a28b10); emit(0x0b100000 | d << 5 | d); emit(B(here(), at + 4))   # mov w16,#0x14580000; add wD,wD,w16
+        site(at, _le([0x52a5db00 | d])); s = here(); pool(d); emit(0x52a28b10); emit(0x8b100000 | d << 5 | d); emit(B(here(), at + 4))   # mov w16,#0x14580000; add xD,xD,x16
         put(at, [B(at, s)], '[local render scale] graphics heap (750 MB) grown by the render-target pool\'s growth')
     site(0xaa9c, _le([0x52a3500a])); s = here(); pool(10); emit(B(here(), 0xaaa0))
     put(0xaa9c, [B(0xaa9c, s)], '[local render scale] render-target pool (424 MB) x the square of the host\'s render scale')
 
-    ctx.render_scale = 2   # the largest scale the stubs take (3840x2160): above it the graphics heap's size no longer fits the game's 32-bit register
+    site(0x101d8cc, _le([0xb9801a81]))   # ldrsw x1,[x20,#0x18]
+    put(0x101d8cc, [0xf9400e81], '[local render scale] render-target pool size read whole (ldr x1), not as a signed 32-bit number')
+
+    ctx.render_scale = 3.1   # the largest scale the stubs take (5952x3348): from 3.11 on the render-target pool's size no longer fits the game's 32 bits
 
 
 FRAME_STEP = {'909e904af78ac1b8deefe97ab2ccdb51': render_size}

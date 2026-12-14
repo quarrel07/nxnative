@@ -2313,8 +2313,10 @@ with open(P('fixups.tsv'), 'w') as f:
     if movie_native_color_keys(): f.write('# MOVIE_NATIVE_COLOR_KEYS\t0x1\n')
     for n, o in UE_CVARS.items(): f.write(f'# UE_CVAR:{n}\t{o:#x}\n')   # Unreal console variables (ue_cvar.py): the TAutoConsoleVariable registered under each name
     if RENDER_SCALE:   # a render-scale stub reads state +0x10, up to this scale (the loader holds DM_RENDER_SCALE to it; dm/games/settings.py offers the setting up to it)
-        assert isinstance(RENDER_SCALE, int) and 1 <= RENDER_SCALE <= 9, f'render scale stub: ctx.render_scale is a whole largest scale, 1 to 9: {RENDER_SCALE!r}'
-        f.write(f'# RENDER_SCALE\t{RENDER_SCALE}\n')
+        tenths = round(RENDER_SCALE * 10)
+        assert 10 <= tenths <= 90 and tenths / 10 == RENDER_SCALE, f'render scale stub: ctx.render_scale is a largest scale of 1 to 9, whole or in tenths: {RENDER_SCALE!r}'
+        f.write(f'# RENDER_SCALE\t{tenths // 10}\n')
+        if tenths % 10: f.write(f'# RENDER_SCALE_TENTHS\t{tenths:#x}\n')   # a largest scale that is not whole (3.1: 0x1f), in tenths as header values are whole numbers
     if STEP_MAX:   # the largest step the frame step stubs give the game (the host holds frames and pays back within it)
         assert isinstance(STEP_MAX, int) and 1 <= STEP_MAX <= 3, f'frame step stub: ctx.step_max is a whole step, 1 to 3: {STEP_MAX!r}'
         f.write(f'# STEP_MAX\t{STEP_MAX}\n')
