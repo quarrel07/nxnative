@@ -9,7 +9,7 @@
 # A rebase that stops on a conflict is undone (git rebase --abort), so the checkout is left exactly as it was; exit status 3.
 set -euo pipefail
 ulimit -t 3600       # CPU seconds per process (swift build, git)
-ulimit -f 4194304    # 4 GB per file (bash counts 1 KB blocks)
+# No per-file size limit: Swift's default build system is killed by one (SIGXFSZ, exit 153 under a 16 GB cap) although it writes no large file.
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 mode="${1:?mode}"; repo="${2:?checkout}"
@@ -17,7 +17,6 @@ cd "$repo"
 branch="fork-release"
 
 fetch() { git fetch --quiet upstream main; }
-gui_build_args() { echo --build-system native -Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker 15.0; }
 
 case "$mode" in
 check)
@@ -48,10 +47,8 @@ update)
     fi
     echo "STAGE Building NxNative.app…"
     log="$repo/gui/dist/fork_update.log"; mkdir -p "$repo/gui/dist"
-    # --build-system native: the default Swift Build engine is stopped by the 16 GB per-file cap on this Mac (SIGXFSZ, exit 153).
-    # -platform_version macos 15.0 15.0: the official release (Swift Build) records SDK 15.0 in the app, and SwiftUI lays the
-    # app out by that number; the native build system records the real SDK (27.2), which changes the layout.
-    if ! ./gui/build_app.sh $(gui_build_args) >"$log" 2>&1; then
+    # Swift's default build system, as the official release uses: it records SDK 15.0 in the app, and SwiftUI lays the app out by that.
+    if ! ./gui/build_app.sh >"$log" 2>&1; then
         echo "Building NxNative.app failed; the log is $log:" >&2; tail -5 "$log" >&2; exit 4
     fi
     # Backup on GitHub (best effort): main mirrors upstream, fork-release holds our patches.
