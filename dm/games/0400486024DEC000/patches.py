@@ -228,10 +228,10 @@ def screen_shape(ctx):
     if not ss or any(ss.get(name) is None for name in screen_shape_functions):
         return
     here, emit, fs_site, fs_put, FS_STATE_OFF = ctx.here, ctx.emit, ctx.site, ctx.put, ctx.state
-    def patch_height(site, orig_hex, state_off, kind, why):
+    def patch_height(site, orig_hex, state_off, kind, why, first=None):
         fs_site(site, orig_hex)
         start = here()
-        emit(int.from_bytes(bytes.fromhex(orig_hex), 'little'))
+        emit(first if first is not None else int.from_bytes(bytes.fromhex(orig_hex), 'little'))
         emit(ADRP(16, here(), FS_STATE_OFF))
         emit(0xb9400210 | ((state_off // 4) << 10))   # ldr w16, [x16, #state_off]
         if kind == 'hi32_4_3':
@@ -242,6 +242,10 @@ def screen_shape(ctx):
                     0xb3607e08)   # bfi x8, x16, #32, #32
         elif kind == 'hi32':
             body = (0x34000050,   # cbz w16, +8
+                    0xb3607e08)   # bfi x8, x16, #32, #32
+        elif kind == 'hi32_x2':   # [local 4K experiment]
+            body = (0x34000070,   # cbz w16, +12
+                    0x531f7a10,   # lsl w16, w16, #1
                     0xb3607e08)   # bfi x8, x16, #32, #32
         elif kind == 'w10':
             body = (0x34000050,   # cbz w16, +8
@@ -256,10 +260,10 @@ def screen_shape(ctx):
 
     # All 1920x1080, 2560x1440, 1280x720, and 1080.0f height sites across InitializeGraphicsSystem, scene defaults, and display manager.
     sites = [
-        ('graphics init',        0x204, '08b4c0f2', 0x48, 'hi32_4_3', 'swapchain height = host oh * 4 / 3'),
+        ('graphics init',        0x204, '08b4c0f2', 0x48, 'hi32_x2',  '[local 4K output experiment] swapchain height 1440 -> 2160, or oh*2', 0xf2c10e08),
         ('graphics init',        0x3c0, '8886e8f2', 0x50, 'hi32',     'virtual screen height = host layout height'),
-        ('scene app init',       0x168, '08b4c0f2', 0x48, 'hi32_4_3', 'scene app RT height (2560x1440 -> 2560 x oh*4/3)'),
-        ('scene app init',       0x174, '0887c0f2', 0x48, 'hi32',     'scene app RT height (1920x1080 -> 1920 x oh)'),
+        ('scene app init',       0x168, '08b4c0f2', 0x48, 'hi32_x2',  '[local 4K output experiment] scene output RT height 1440 -> 2160, or oh*2', 0xf2c10e08),
+        ('scene app init',       0x174, '0887c0f2', 0x48, 'hi32_x2',  '[local 4K experiment] scene 3D RT height (1080 -> 2160, or oh*2)', 0xf2c10e08),
         ('base scene defaults',  0x38c, '0887c0f2', 0x48, 'hi32',     'base scene full height (1920x1080 -> 1920 x oh)'),
         ('base scene defaults',  0x39c, '085ac0f2', 0x4c, 'hi32',     'base scene layout height (1280x720 -> 1280 x lh)'),
         ('display mgr defaults', 0x00c, '0a878052', 0x48, 'w10',      'display mgr table height (1080 -> oh)'),
@@ -268,8 +272,16 @@ def screen_shape(ctx):
         ('display target b',     0x110, '0887c0f2', 0x48, 'hi32',     'display target height b (1920x1080 -> 1920 x oh)'),
         ('display target c',     0x130, '0887c0f2', 0x48, 'hi32',     'display target height c (1920x1080 -> 1920 x oh)'),
     ]
-    for key, off, orig_hex, state_off, kind, why in sites:
-        patch_height(ss[key] + off, orig_hex, state_off, kind, why)
+    for key, off, orig_hex, state_off, kind, why, *first in sites:
+        patch_height(ss[key] + off, orig_hex, state_off, kind, why, *first)
+    # [local 4K experiment] the scene's 3D render target (+0xb70) 3840 wide: mov x8,#0x780 -> mov x8,#0xf00
+    w_site = ss['scene app init'] + 0x170
+    fs_site(w_site, '08f080d2')
+    fs_put(w_site, [0xd281e008], '[local 4K experiment] scene 3D RT width 1920 -> 3840')
+    # [local 4K output experiment] the output 3840 wide: the swapchain (graphics init +0x200) and the scene's output target (+0xb68, scene app init +0x164): mov x8,#0xa00 -> mov x8,#0xf00
+    for key, off in (('graphics init', 0x200), ('scene app init', 0x164)):
+        fs_site(ss[key] + off, '084081d2')
+        fs_put(ss[key] + off, [0xd281e008], '[local 4K output experiment] output width 2560 -> 3840 (' + key + ')')
 
     # Layout2 ortho projection builder: scales 16:9 canvas height (>= 1000 wide, e.g. 1920x1080 or 1280x720) by state +0x5c (k = (16/9) / aspect) so UI widgets keep 1:1 pixel aspect.
     # At +0x208 (orig ldr q6, [sp, #0xa0]), x16/x17, v0..v3 and nzcv are free; stores updated {W, H'} back to [sp, #0xa0] for both ortho blocks (x19+0xbf0 and x19+0xca0).
@@ -433,10 +445,13 @@ def screen_shape(ctx):
 # DM_DYNAMIC_RESOLUTION=1 does not fight DM_RENDER_SCALE. Self-contained (no jump into drs_controller), emitted only when render_scale also matches
 drs_render_scale_guard = (   # x16 the state page; w17, w2 free (same leaf contract as drs_controller)
     0xb9401211,   # ldr w17, [x16, #0x10]   the host render scale's bits (1.0 = the game's own size)
-    0x340000d1,   # cbz w17, +6             unset (0): fall through to drs_controller
+    0x34000131,   # cbz w17, +9             unset (0): fall through to drs_controller
     0x52a7f002,   # mov w2, #0x3f800000     1.0
     0x6b02023f,   # cmp w17, w2
-    0x54000062,   # b.hs +3                 1.0 or more, negative, or NaN: fall through to drs_controller
+    0x540000c0,   # b.eq +6                 exactly 1.0 (the game's own size): fall through   [local 4K experiment] scales up to 3.0
+    0x52a80802,   # mov w2, #0x40400000     3.0
+    0x6b02023f,   # cmp w17, w2
+    0x54000068,   # b.hi +3                 above 3.0, negative, or NaN: fall through to drs_controller
     0x2a1f03e0,   # mov w0, wzr             level 0
     0xd65f03c0)   # ret
 
@@ -473,7 +488,7 @@ def _bcond(frm, to, cond): return 0x54000000 | (((to - frm) >> 2) & 0x7ffff) << 
 def _cbz_w(frm, to, rt): return 0x34000000 | (((to - frm) >> 2) & 0x7ffff) << 5 | rt
 
 
-def render_scale_status_body(state_adrp, reg=20, field=0xe5c):   # 19 words; state_adrp is word 4 (ADRP x16, state) or MOV x16, x1 in unit tests
+def render_scale_status_body(state_adrp, reg=20, field=0xe5c):   # 22 words; state_adrp is word 4 (ADRP x16, state) or MOV x16, x1 in unit tests
     at = lambda k: 4 * k
     return (
         0xd3609c08,                       # ubfx x8,x0,#32,#8      the original
@@ -482,14 +497,17 @@ def render_scale_status_body(state_adrp, reg=20, field=0xe5c):   # 19 words; sta
         0xf9000bf0,                       # str x16,[sp,#16]
         state_adrp,                       # x16 = state page
         0xb9401211,                       # ldr w17,[x16,#0x10]    the host scale's bits
-        _cbz_w(at(6), at(16), 17),        # cbz w17,done           unset
-        0x53177e31,                       # lsr w17,w17,#23        sign + exponent (< 0x7f iff positive finite < 1.0)
-        0x7101fe3f,                       # cmp w17,#0x7f
-        _bcond(at(9), at(16), 0x2),       # b.hs done              1.0 or more, negative or NaN: the game's own
+        _cbz_w(at(6), at(19), 17),        # cbz w17,done           unset
+        0x52091a31,                       # eor w17,w17,#0x3f800000   [local 4K experiment]
+        _cbz_w(at(8), at(19), 17),        # cbz w17,done           exactly 1.0: the game's own
+        0x52091a31,                       # eor w17,w17,#0x3f800000   the bits again
+        0x530a7e31,                       # lsr w17,w17,#10
+        0x7144063f,                       # cmp w17,#0x101,lsl #12 (bits < 0x40400000 iff positive finite < 3.0)
+        _bcond(at(12), at(19), 0x8),      # b.hi done              above 3.0, negative or NaN: the game's own
         0xb9429210,                       # ldr w16,[x16,#0x290]   last scaled value stored to [x<reg>,#<field>]
         0xb9400011 | ((field // 4) << 10) | (reg << 5),   # ldr w17,[x<reg>,#<field>]  current view scale
         0x6b11021f,                       # cmp w16,w17
-        _bcond(at(13), at(16), 0x0),      # b.eq done              already applied and intact
+        _bcond(at(16), at(19), 0x0),      # b.eq done              already applied and intact
         0x7100051f,                       # cmp w8,#1
         0x1a9f0108,                       # csel w8,w8,wzr,eq      keep status 1; any other status -> 0 (recompute sizes)
         0xf9400bf0,                       # done: ldr x16,[sp,#16]
@@ -507,9 +525,9 @@ def render_scale_store_body(state_adrp, reg=20, field=0xe5c):   # 16 words; stat
         0xbd40121e,                       # ldr s30,[x16,#0x10]    the host scale
         0x1e2023c8,                       # fcmp s30,#0.0
         _bcond(at(6), at(12), 0xd),       # b.le original          unset, negative or NaN
-        0x1e2e101f,                       # fmov s31,#1.0
+        0x1e21101f,                       # fmov s31,#3.0          [local 4K experiment]
         0x1e3f23c0,                       # fcmp s30,s31
-        _bcond(at(9), at(12), 0xa),       # b.ge original          1.0 or more
+        _bcond(at(9), at(12), 0xc),       # b.gt original          above 3.0
         0x1e3e0800,                       # fmul s0,s0,s30         the game's scale x the host's
         0xbd029200,                       # str s0,[x16,#0x290]    applied value (checked by the status stub)
         0xbd000000 | ((field // 4) << 10) | (reg << 5),   # original: str s0,[x<reg>,#<field>]
@@ -536,7 +554,7 @@ def render_scale(ctx):
     for w in render_scale_store_body(ADRP(16, s + 4 * 2, ctx.state), reg, field): emit(w)
     emit(B(here(), store + 4))
     ctx.put(store, [B(store, s)], 'final 3D view scale x the host render scale below 1.0 (1.0 = the game\'s own)')
-    ctx.render_scale = 1
+    ctx.render_scale = 3   # [local 4K experiment] DM_RENDER_SCALE up to 3.0 (the 3D render target is raised to 3840 wide in screen_shape)
 
 
 # ---------- Structural locators (survive updates that move code, spill registers or change callees) ----------
