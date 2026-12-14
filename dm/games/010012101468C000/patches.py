@@ -12,7 +12,10 @@
 #   PrepareTransparentDepthFx, CRenderPass_PostFX::SetupSpareLDRTarget, CGuiMorphSpriteSceneNode's full-screen target. The bloom and thermal visor blocks packed the
 #   height into a 10-bit field (the compiler knew it was at most 900); their stubs pack all 32 bits.
 # Each side is rounded to a multiple of 4. A scale of 1.0 or less, or none written, keeps the game's own sizes (the stubs then compute exactly what the game's code did).
-# Handheld (1024x576) is not scaled. The game's own dynamic resolution still runs inside the scaled targets (its scale stays 0.51 to 1.0 of them).
+# Handheld (1024x576) is not scaled.
+# The game's own resolution drops are off while the host's scale is above 1.0: CGameRenderJob::RenderGamePass draws the 3D at sqrt(CDynamicResolutionControl::GetResolutionScale)
+# of the target's height. 12 room packs ask for a fixed 0.7 to 0.9 of the pixels (performance hints; none asks for the load-driven mode), and so do power bombs, some visor
+# effects, being frozen and room transitions: at 2.4, 0.7 is 3216x1808 instead of 3840x2160. Its one call then gets 1.0.
 # Up to 3.0 (4800x2700); 2.4 = 3840x2160, 2.16 = 3456x1944, 1.6 = 2560x1440.
 from nso_asm import ADRP, B, BL
 from nso_match import MatchError
@@ -41,6 +44,7 @@ EXPECT = {
 CALLS = [(0x1a5cc0, 'w'), (0x1a5cc8, 'h'),    # IGraphicsContext::BuildContext
          (0x3c6384, 'w'), (0x3c638c, 'h'), (0x3c6508, 'w'), (0x3c6510, 'h'),    # CGameArchitecture::CGameArchitecture
          (0x3c6f80, 'w'), (0x3c6f88, 'h')]    # CGameArchitecture::Update (docked)
+DYN_CALL, DYN_GET = 0xb30444, 0x3c08a0   # CGameRenderJob::RenderGamePass: bl CDynamicResolutionControl::GetResolutionScale
 
 
 def _bl(frm, to): return BL(frm, to)
@@ -55,6 +59,7 @@ def locate(module):
             raise MatchError(f'{name} at {at:#x} reads {" ".join(got)}')
     for at, which in CALLS:
         if word(at) != _bl(at, 0x1248 if which == 'w' else 0x1250): raise MatchError(f'no bl GetScreen{"Width" if which == "w" else "Height"} at {at:#x}')
+    if word(DYN_CALL) != _bl(DYN_CALL, DYN_GET): raise MatchError(f'no bl GetResolutionScale at {DYN_CALL:#x}')
     return 0x1248, 'v0'
 
 
@@ -136,6 +141,17 @@ def render_size(ctx):
         emit(w)
     emit(B(here(), a + 10 * 4))
     put(a, [B(a, s)], '[local render scale] thermal visor target sizes x the host\'s render scale (32-bit packed height)')
+
+    # the game's resolution drops: 1.0 while the host's scale is above 1.0, else the game's own answer
+    site(DYN_CALL, struct.pack('<I', _bl(DYN_CALL, DYN_GET)).hex()); s = here()
+    emit(ADRP(17, s, ctx.state))
+    for w in (0xbd401230,     # ldr s16,[x17,#0x10]   the host's render scale
+              0x1e2e1011,     # fmov s17,#1.0
+              0x1e312200,     # fcmp s16,s17
+              0x5400004c):    # b.gt +2               (none written or NaN: the game's own)
+        emit(w)
+    emit(B(here(), DYN_GET)); emit(0x1e2e1000); emit(0xd65f03c0)   # b GetResolutionScale | fmov s0,#1.0; ret
+    put(DYN_CALL, [BL(DYN_CALL, s)], '[local render scale] the 3D at the full target size while scaled (no dynamic resolution)')
 
     ctx.render_scale = 3   # the largest scale the stubs take (4800x2700)
 

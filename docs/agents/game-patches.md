@@ -106,7 +106,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 | [METAL GEAR SOLID: Peace Walker - Master Collection Version (Game)](#metal-gear-solid-peace-walker---master-collection-version-game) | 0 | 0 | 3 | 1 | 0 | `game` ×2 | `structural` |
 | [METAL GEAR SOLID: Peace Walker - Master Collection Version (Japan, Game)](#metal-gear-solid-peace-walker---master-collection-version-japan-game) | 0 | 0 | 3 | 1 | 0 | `game` ×2 | `structural` |
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 92 | 0 | 0 | `build` | `fixed` |
-| [Metroid Prime Remastered](#metroid-prime-remastered) | 0 | 0 | 19 | 0 | 0 | `game` | `structural` |
+| [Metroid Prime Remastered](#metroid-prime-remastered) | 0 | 0 | 20 | 0 | 0 | `game` | `structural` |
 | [Minecraft Dungeons II](#minecraft-dungeons-ii) | 0 | 0 | 2 | 0 | 0 | `game` ×2 | `structural` |
 | [NARUTO SHIPPUDEN™: Ultimate Ninja® STORM 3 Full Burst](#naruto-shippuden-ultimate-ninja-storm-3-full-burst) | 0 | 0 | 0 | 1 | 0 | `game` | `fingerprint` |
 | [NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS](#naruto-x-boruto-ultimate-ninja-storm-connections) | 0 | 0 | 6 | 0 | 0 | `game` | `structural` |
@@ -710,7 +710,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 
 - **`game`**, rendering, at goal, judgement: render size from the host's render scale (local experiment). The 1600x900 docked size is a constant at fixed places of this build, each word checked before it is replaced; no build ID is asked for, but a build whose words differ gets no stub; a local experiment
 
-- **anchored frame step** (`structural`, `main` of builds without FRAME_STEP): render size from the host's render scale (local experiment): its image-anchored locator, its sites checked in each build's code; on the reviewed builds `+0xf4634`, `+0xf4d70`, `+0xf4d7c`, `+0x11dfe0`, `+0x11dff0`, `+0x1a5cc0`, `+0x1a5cc8`, `+0x3a49cc`, `+0x3c6384`, `+0x3c638c`, `+0x3c6508`, `+0x3c6510`, `+0x3c6f80`, `+0x3c6f88`, `+0xb31628`, `+0xb3313c`, `+0xb4c59c`, `+0xbe5c94`, `+0xfb0e10` in it
+- **anchored frame step** (`structural`, `main` of builds without FRAME_STEP): render size from the host's render scale (local experiment): its image-anchored locator, its sites checked in each build's code; on the reviewed builds `+0xf4634`, `+0xf4d70`, `+0xf4d7c`, `+0x11dfe0`, `+0x11dff0`, `+0x1a5cc0`, `+0x1a5cc8`, `+0x3a49cc`, `+0x3c6384`, `+0x3c638c`, `+0x3c6508`, `+0x3c6510`, `+0x3c6f80`, `+0x3c6f88`, `+0xb30444`, `+0xb31628`, `+0xb3313c`, `+0xb4c59c`, `+0xbe5c94`, `+0xfb0e10` in it
 
 ### Minecraft Dungeons II
 
