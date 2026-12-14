@@ -83,4 +83,30 @@ final class AppFreshnessTests: XCTestCase {
         XCTAssertFalse(AppFreshness.notInHistory(commit: "a").isOutdated)
         XCTAssertFalse(AppFreshness.unknown.isOutdated)
     }
+
+    /// A commit that only touches another game's profile does not make this game's app behind; its own profile's and shared files' commits do, once each.
+    func testOnlyCommitsThatCanChangeTheGameCount() {
+        let spec = CheckoutState.otherGamesPathspec
+        let history: CheckoutState.Git = { args in
+            switch args {
+            case ["merge-base", "--is-ancestor", "bbbbbbbbbbbb", "HEAD"]: return (0, "")
+            case ["rev-list", "bbbbbbbbbbbb..HEAD", "--", ".", spec, ":(exclude)gui"]: return (0, "")              // only other games' folders changed
+            case ["rev-list", "bbbbbbbbbbbb..HEAD", "--", "dm/games/0100000000000001"]: return (0, "")
+            case ["rev-list", "bbbbbbbbbbbb..HEAD", "--", "dm/games/0100000000000002"]: return (0, "c1\nc2\n")
+            default: return (128, "")
+            }
+        }
+        XCTAssertEqual(checkout.freshness(appChain: "f0ec029c3651", appCommit: "bbbbbbbbbbbb", profile: "0100000000000001", git: history), .current)
+        XCTAssertEqual(checkout.freshness(appChain: "f0ec029c3651", appCommit: "bbbbbbbbbbbb", profile: "0100000000000002", git: history), .behind(commits: 2))
+        let shared: CheckoutState.Git = { args in
+            switch args {
+            case ["merge-base", "--is-ancestor", "bbbbbbbbbbbb", "HEAD"]: return (0, "")
+            case ["rev-list", "bbbbbbbbbbbb..HEAD", "--", ".", spec, ":(exclude)gui"]: return (0, "c1\nc3\n")
+            case ["rev-list", "bbbbbbbbbbbb..HEAD", "--", "dm/games/0100000000000002"]: return (0, "c1\nc2\n")
+            default: return (128, "")
+            }
+        }
+        // c1 touches both its profile and a shared file: counted once
+        XCTAssertEqual(checkout.freshness(appChain: "f0ec029c3651", appCommit: "bbbbbbbbbbbb", profile: "0100000000000002", git: shared), .behind(commits: 3))
+    }
 }

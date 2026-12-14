@@ -8,7 +8,8 @@ public enum AppFreshness: Equatable, Sendable {
     /// Built with another shader chain: the checkout's tools now translate the game's shaders differently, and only a
     /// rebuild gives the app the new translation.
     case shadersStale(app: String, checkout: String)
-    /// Built from an ancestor of the checkout's commit: the host and tools have moved on by `commits` commits.
+    /// Built from an ancestor of the checkout's commit: the host and tools have moved on by `commits` commits (with a profile,
+    /// only the commits that can change that game's build).
     case behind(commits: Int)
     /// Built from another commit than a bundled (non-git) app payload, with the same shader chain.
     case differentCommit(app: String, current: String)
@@ -107,7 +108,7 @@ public struct CheckoutState: Equatable, Sendable {
     /// `+dirty` mark (uncommitted changes cannot be compared). An app from a commit outside the checkout's history (another
     /// branch) is reported as such whatever its chain: its shaders may be newer than the checkout's, and a rebuild from here
     /// would take it back. Otherwise a different chain means stale shaders, then the commit says how far behind it is.
-    public func freshness(appChain: String?, appCommit: String?, git: Git) -> AppFreshness {
+    public func freshness(appChain: String?, appCommit: String?, profile: String? = nil, git: Git) -> AppFreshness {
         if !hasGitHistory {
             if let appChain, let chain, appChain != chain {
                 return .shadersStale(app: appChain, checkout: chain)
@@ -120,7 +121,7 @@ public struct CheckoutState: Equatable, Sendable {
             }
             return (appChain != nil && chain != nil) ? .current : .unknown
         }
-        let relation = commitRelation(appCommit, git: git)
+        let relation = commitRelation(appCommit, profile: profile, git: git)
         if let relation, case .notInHistory = relation { return relation }
         if let appChain, let chain, appChain != chain {
             return .shadersStale(app: appChain, checkout: chain)
@@ -129,19 +130,32 @@ public struct CheckoutState: Equatable, Sendable {
         return relation
     }
 
+    /// Every game profile folder (dm/games/ and a 16-digit title ID), excluded: one game's patches never go into another's app.
+    static let otherGamesPathspec = ":(exclude,glob)dm/games/" + String(repeating: "[0-9A-Fa-f]", count: 16) + "/**"
+
     private func stripDirty(_ commit: String) -> String {
         commit.hasSuffix("+dirty") ? String(commit.dropLast("+dirty".count)) : commit
     }
 
     /// The app's commit against HEAD: .current, .behind, .notInHistory, .unknown when git fails, or nil when there is no
-    /// commit to compare (the app has no stamp, or the checkout no HEAD).
-    private func commitRelation(_ appCommit: String?, git: Git) -> AppFreshness? {
+    /// commit to compare (the app has no stamp, or the checkout no HEAD). With a profile (the game's folder name in dm/games,
+    /// its title ID), only the commits that can change that game's build count: those that touch its own folder, or anything
+    /// outside dm/games/<title ID>/ and gui/ (another game's profile or the GUI app's sources do not go into this game's app).
+    private func commitRelation(_ appCommit: String?, profile: String? = nil, git: Git) -> AppFreshness? {
         guard let head, let raw = appCommit?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
         let cleanHead = stripDirty(head)
         let commit = stripDirty(raw)
         if cleanHead.hasPrefix(commit) || commit.hasPrefix(cleanHead) { return .current }
         guard let ancestor = git(["merge-base", "--is-ancestor", commit, "HEAD"]) else { return .unknown }
         guard ancestor.status == 0 else { return .notInHistory(commit: commit) }
+        if let profile, !profile.isEmpty {
+            guard let shared = git(["rev-list", "\(commit)..HEAD", "--", ".", Self.otherGamesPathspec, ":(exclude)gui"]),
+                  shared.status == 0,
+                  let own = git(["rev-list", "\(commit)..HEAD", "--", "dm/games/\(profile)"]), own.status == 0 else { return .unknown }
+            let lines = { (s: String) in s.split(whereSeparator: \.isNewline).map(String.init) }
+            let n = Set(lines(shared.output) + lines(own.output)).count
+            return n == 0 ? .current : .behind(commits: n)
+        }
         guard let count = git(["rev-list", "--count", "\(commit)..HEAD"]), count.status == 0,
               let n = Int(count.output.trimmingCharacters(in: .whitespacesAndNewlines)) else { return .unknown }
         return n == 0 ? .current : .behind(commits: n)

@@ -329,16 +329,16 @@ public final class AppState {
     public func refreshFreshness() {
         freshnessTask?.cancel()
         guard let repo = repoRootURL else { freshness = [:]; return }
-        let stamps = games.map { ($0.id, $0.chain, $0.commit) }
+        let stamps = games.map { ($0.id, $0.chain, $0.commit, $0.titleID.uppercased()) }
         freshnessTask = Task.detached(priority: .utility) { [weak self] in
             let git = CheckoutState.systemGit(repoRoot: repo)
             let checkout = CheckoutState.read(repoRoot: repo, git: git)
             var result: [String: AppFreshness] = [:]
             var cache: [String: AppFreshness] = [:]
-            for (id, chain, commit) in stamps {
+            for (id, chain, commit, profile) in stamps {
                 if Task.isCancelled { return }
-                let key = "\(chain ?? "")\0\(commit ?? "")"
-                let value = cache[key] ?? checkout.freshness(appChain: chain, appCommit: commit, git: git)
+                let key = "\(chain ?? "")\0\(commit ?? "")\0\(profile)"
+                let value = cache[key] ?? checkout.freshness(appChain: chain, appCommit: commit, profile: profile, git: git)
                 cache[key] = value
                 result[id] = value
             }
