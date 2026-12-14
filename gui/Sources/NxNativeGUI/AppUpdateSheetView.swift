@@ -67,7 +67,7 @@ struct AppUpdateSheetView: View {
         case .available(let release):
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Text("Version \(release.version) is available")
+                    Text(isFork ? release.version : "Version \(release.version) is available")
                         .font(.subheadline.weight(.semibold))
                     if let size = release.sizeBytes, size > 0 {
                         Text("(\(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)))")
@@ -90,7 +90,8 @@ struct AppUpdateSheetView: View {
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxHeight: 160)
+                    // A set height (one line of caption per commit, at most 10 shown before scrolling) so the sheet grows to fit the list.
+                    .frame(height: min(10, CGFloat(release.notes.split(separator: "\n").count)) * 16 + 6)
                 }
 
                 if !canReplaceInPlace {

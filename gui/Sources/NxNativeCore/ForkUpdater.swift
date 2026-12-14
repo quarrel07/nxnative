@@ -32,9 +32,10 @@ public enum ForkUpdater {
         guard behind > 0 || local > 0 else { return nil }
         var parts: [String] = []
         if behind > 0 { parts.append("\(behind) upstream commit\(behind == 1 ? "" : "s")") }
-        if local > 0 { parts.append("\(local) new fork commit\(local == 1 ? "" : "s")") }
+        if local > 0 { parts.append("\(local) fork commit\(local == 1 ? "" : "s")") }
+        // The sheet shows `version` as its headline: "1 upstream commit and 2 fork commits to bring in".
         let compare = URL(string: "https://github.com/quarrel07/nxnative/compare/fork-release...seedds:nxnative:main")!
-        return AppReleaseInfo(tagName: "fork-release", version: "fork-release + " + parts.joined(separator: ", "),
+        return AppReleaseInfo(tagName: "fork-release", version: parts.joined(separator: " and ") + " to bring in",
                               buildNumber: 0, assetName: "NxNative.app (built from \(fork.checkout.lastPathComponent))",
                               downloadURL: compare, htmlURL: compare, notes: notes.joined(separator: "\n") + (upstream.isEmpty ? "" : "\nupstream main \(upstream)"))
     }
