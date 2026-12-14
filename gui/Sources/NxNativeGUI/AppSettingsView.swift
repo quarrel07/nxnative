@@ -6,6 +6,7 @@ struct AppSettingsView: View {
     @Bindable var state: AppState
     let onClose: () -> Void
     @State private var cloudAppliedFeedback = false
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system
 
     var body: some View {
         VStack(spacing: 0) {
@@ -23,6 +24,23 @@ struct AppSettingsView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    GroupBox("Appearance") {
+                        HStack(spacing: 10) {
+                            Text("Mode")
+                                .font(.subheadline)
+                                .frame(width: 120, alignment: .leading)
+                            Picker("Mode", selection: $appearance) {
+                                ForEach(AppAppearance.allCases) { Text($0.label).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .fixedSize()
+                            .onChange(of: appearance) { _, new in new.apply() }
+                            Spacer()
+                        }
+                        .padding(6)
+                    }
+
                     GroupBox("Paths") {
                         VStack(alignment: .leading, spacing: 10) {
                             pathRow(
