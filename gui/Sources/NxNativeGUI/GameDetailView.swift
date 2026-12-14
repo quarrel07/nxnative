@@ -394,7 +394,7 @@ struct GameDetailView: View {
                                 }
                             }
                             .labelsHidden()
-                            .frame(maxWidth: 260)
+                            .frame(maxWidth: 260, alignment: .leading)
                             .onChange(of: selectedUserSlot) { _, newValue in
                                 game.preferences.selectedUserSlot = newValue
                             }
@@ -559,7 +559,7 @@ struct GameDetailView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(maxWidth: 230)
+                .frame(maxWidth: 230, alignment: .trailing)
                 .disabled(isFixed)
 
             case "toggle":
@@ -875,51 +875,65 @@ struct GameDetailView: View {
 
     // MARK: - Logs Tab
 
+    private func logToolbar(iconOnly: Bool) -> some View {
+        HStack(spacing: 12) {
+            Picker("Log File", selection: $showingPreviousLog) {
+                Text("Latest (.log)").tag(false)
+                Text("Previous (.prev.log)").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+
+            Toggle("[RED] Only (\(logSnapshot?.redLines.count ?? 0))", isOn: $logRedOnly)
+                .toggleStyle(.checkbox)
+                .fixedSize()
+
+            TextField("Filter log…", text: $logSearch)
+                .textFieldStyle(.roundedBorder)
+                .frame(minWidth: 100, maxWidth: 220)
+
+            Spacer()
+
+            Button {
+                reloadLog()
+            } label: {
+                Label("Refresh", systemImage: "arrow.clockwise")
+            }
+            .help("Reload the log")
+
+            Button {
+                if let text = logSnapshot?.content, !text.isEmpty {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                }
+            } label: {
+                Label("Copy", systemImage: "doc.on.doc")
+            }
+            .disabled(logSnapshot?.exists != true)
+            .help("Copy the log")
+
+            Button {
+                let target = showingPreviousLog ? game.prevLogURL : game.logURL
+                if FileManager.default.fileExists(atPath: target.path) {
+                    NSWorkspace.shared.activateFileViewerSelecting([target])
+                } else {
+                    openOrCreateDirectory(target.deletingLastPathComponent())
+                }
+            } label: {
+                Label("Reveal", systemImage: "folder")
+            }
+            .help("Reveal the log file in Finder")
+        }
+        .labelStyle(LogButtonLabelStyle(iconOnly: iconOnly))
+    }
+
     private var logsTab: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Picker("Log File", selection: $showingPreviousLog) {
-                    Text("Latest (.log)").tag(false)
-                    Text("Previous (.prev.log)").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 240)
-
-                Toggle("[RED] Only (\(logSnapshot?.redLines.count ?? 0))", isOn: $logRedOnly)
-                    .toggleStyle(.checkbox)
-
-                TextField("Filter log…", text: $logSearch)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 220)
-
-                Spacer()
-
-                Button {
-                    reloadLog()
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-
-                Button {
-                    if let text = logSnapshot?.content, !text.isEmpty {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(text, forType: .string)
-                    }
-                } label: {
-                    Label("Copy", systemImage: "doc.on.doc")
-                }
-                .disabled(logSnapshot?.exists != true)
-
-                Button {
-                    let target = showingPreviousLog ? game.prevLogURL : game.logURL
-                    if FileManager.default.fileExists(atPath: target.path) {
-                        NSWorkspace.shared.activateFileViewerSelecting([target])
-                    } else {
-                        openOrCreateDirectory(target.deletingLastPathComponent())
-                    }
-                } label: {
-                    Label("Reveal", systemImage: "folder")
-                }
+            // The buttons drop their titles when the sheet is too narrow for the whole row.
+            ViewThatFits(in: .horizontal) {
+                logToolbar(iconOnly: false)
+                logToolbar(iconOnly: true)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -1176,5 +1190,17 @@ struct GameDetailView: View {
         let m = s / 60
         let rem = s % 60
         return "\(m)m \(rem)s"
+    }
+}
+
+/// The log toolbar's buttons: icon and title, or the icon alone when the row does not fit.
+private struct LogButtonLabelStyle: LabelStyle {
+    let iconOnly: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        if iconOnly {
+            Label(configuration).labelStyle(.iconOnly)
+        } else {
+            Label(configuration).labelStyle(.titleAndIcon)
+        }
     }
 }

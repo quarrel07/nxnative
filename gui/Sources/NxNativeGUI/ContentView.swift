@@ -317,6 +317,7 @@ struct ContentView: View {
                         ForEach(state.healthChecks) { item in
                             HStack(spacing: 10) {
                                 envStatusIcon(item.status)
+                                    .frame(width: 18)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(item.name)
                                         .font(.subheadline.weight(.medium))
@@ -730,13 +731,15 @@ struct ContentView: View {
             HStack(spacing: 10) {
                 Label("Your Games (\(state.games.count))", systemImage: "gamecontroller.fill")
                     .font(.headline)
+                    .lineLimit(1)
+                    .fixedSize()
 
                 Spacer()
 
                 if !state.games.isEmpty {
                     TextField("Search…", text: $searchText)
                         .textFieldStyle(.roundedBorder)
-                        .frame(width: 190)
+                        .frame(minWidth: 110, maxWidth: 190)
 
                     rebuildAllControl
                 }
@@ -788,7 +791,7 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 12)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 240), spacing: 14)], spacing: 14) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 240), spacing: 14, alignment: .top)], spacing: 14) {
                     ForEach(filteredGames) { game in
                         let rebuilding = state.isRebuilding(game)
                         let queued = state.isRebuildQueued(game)
