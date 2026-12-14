@@ -105,7 +105,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 | [Mario Tennis Aces](#mario-tennis-aces) | 0 | 0 | 0 | 1 | 0 | `game` → `engine` | `structural` |
 | [METAL GEAR SOLID: Peace Walker - Master Collection Version (Game)](#metal-gear-solid-peace-walker---master-collection-version-game) | 0 | 0 | 3 | 1 | 0 | `game` ×2 | `structural` |
 | [METAL GEAR SOLID: Peace Walker - Master Collection Version (Japan, Game)](#metal-gear-solid-peace-walker---master-collection-version-japan-game) | 0 | 0 | 3 | 1 | 0 | `game` ×2 | `structural` |
-| [Metroid Dread](#metroid-dread) | 0 | 0 | 92 | 0 | 0 | `build` | `fixed` |
+| [Metroid Dread](#metroid-dread) | 0 | 0 | 102 | 0 | 0 | `build` | `fixed` |
 | [Metroid Prime Remastered](#metroid-prime-remastered) | 0 | 0 | 20 | 0 | 0 | `game` | `structural` |
 | [Minecraft Dungeons II](#minecraft-dungeons-ii) | 0 | 0 | 2 | 0 | 0 | `game` ×2 | `structural` |
 | [NARUTO SHIPPUDEN™: Ultimate Ninja® STORM 3 Full Burst](#naruto-shippuden-ultimate-ninja-storm-3-full-burst) | 0 | 0 | 0 | 1 | 0 | `game` | `fingerprint` |
@@ -602,10 +602,10 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 
 [Metroid Dread](../../dm/games/010093801237C000/README.md), `010093801237C000`, [patches.py](../../dm/games/010093801237C000/patches.py).
 
-- **`build`**, rendering, at goal, judgement: render size by the host render scale. The renderer's 90 screen-size calls and the render-target pool of this build; a local experiment, kept to the build it was checked on
+- **`build`**, rendering, at goal, judgement: render size by the host render scale. The renderer's 90 screen-size calls, the render-target pool and the map's own targets of this build; a local experiment, kept to the build it was checked on
 
 - **2.1.0 `main`** `646761f6…` ([patches.py:18](../../dm/games/010093801237C000/patches.py#L18))
-  <details><summary>92 frame-step sites</summary>
+  <details><summary>102 frame-step sites</summary>
 
   - frame step `+0x768d0`: [local render scale] renderer's screen width -> the game's width x the host's render scale
   - frame step `+0x76900`: [local render scale] renderer's screen height -> the game's height x the host's render scale
@@ -675,6 +675,16 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
   - frame step `+0x1dee08`: [local render scale] renderer's screen height -> the game's height x the host's render scale
   - frame step `+0x1e03e0`: [local render scale] renderer's screen width -> the game's width x the host's render scale
   - frame step `+0x1e03e8`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1e14c8`: [local render scale] the map's render targets as large as the scaled screen
+  - frame step `+0x1e15d0`: [local render scale] the map's viewport
+  - frame step `+0x1e1884`: [local render scale] the map's scissor
+  - frame step `+0x1e1aac`: [local render scale] the map's viewport
+  - frame step `+0x1e1ab8`: [local render scale] the map's viewport height: set with its width
+  - frame step `+0x1e1b24`: [local render scale] the map's scissor (the passes it records itself)
+  - frame step `+0x1e2280`: [local render scale] the map's scissor
+  - frame step `+0x1e2430`: [local render scale] the map's scissor
+  - frame step `+0x1e2614`: [local render scale] the map's scissor
+  - frame step `+0x1e2690`: [local render scale] line width back to 1 after the map
   - frame step `+0x1e84dc`: [local render scale] renderer's screen width -> the game's width x the host's render scale
   - frame step `+0x1e84f0`: [local render scale] renderer's screen height -> the game's height x the host's render scale
   - frame step `+0x1e8510`: [local render scale] renderer's screen width -> the game's width x the host's render scale

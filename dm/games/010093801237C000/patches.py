@@ -108,6 +108,73 @@ def render_size(ctx):
     emit(B(here(), 0x829f0))                                           # the game's allocator (a tail call: lr is the game's)
     ctx.put(call, [BL(call, s)], '[local render scale] render target pool from the heap past the Switch\'s size when scaled')
 
+    # The map (the minimap and the map screen) is drawn into five targets of its own, always 1280x720 (main+0x1e14a4), and then stretched over the screen: at 2.4 each of
+    # its pixels covered 3x3. Above a scale of 1.0 they are as large as the screen: x 1.25 x the scale (1600x900 x the scale). Scaled with them: the two places that
+    # set their viewport, and the map's scissors, which the game works out in 1280x720 (four calls of main+0x15a090 and one of main+0x14d17c)
+    def scaled(d, size=True):   # wD = wD x 1.25 x the scale above 1.0 (a size: rounded to a multiple of 4, as the screen's); writes x17, s16, s17 and the flags
+        emit(ADRP(17, here(), ctx.state))
+        for w in (0xbd401230,                       # ldr s16,[x17,#0x10]   the host's render scale
+                  0x1e2e1011,                       # fmov s17,#1.0
+                  0x1e312200,                       # fcmp s16,s17
+                  0x540000ed,                       # b.le +7               the game's own
+                  0x1e220011 | d << 5,              # scvtf s17,wD          (a scissor's corner can be -2)
+                  0x1e300a31,                       # fmul s17,s17,s16
+                  0x1e2a9010 if size else 0x1e2e9010,   # fmov s16,#0.3125 (1.25 / 4) | #1.25
+                  0x1e300a31,                       # fmul s17,s17,s16
+                  0x1e200220 | d,                   # fcvtns wD,s17
+                  0x531e7400 | d << 5 | d if size else 0xd503201f):   # lsl wD,wD,#2 | nop
+            emit(w)
+
+    mov = lambda d, v: 0x52800000 | v << 5 | d
+    at = 0x1e14c8
+    ctx.site(at, _le('5280a01452805a15')); s = here()   # mov w20,#1280; mov w21,#720
+    emit(mov(20, 1280)); scaled(20); emit(mov(21, 720)); scaled(21); emit(B(here(), at + 8))
+    ctx.put(at, [B(at, s)], '[local render scale] the map\'s render targets as large as the scaled screen')
+    for at, d, words in ((0x1e15d0, 10, 'd280a00af2c05a0a'), (0x1e1aac, 8, None)):   # xD = 1280 | 720 << 32
+        back = at + 8 if words else at + 4          # the second one's movk is two instructions further: it is done here and repeats the same value there
+        if words: ctx.site(at, _le(words))
+        else: ctx.site(at, _le('d280a008')); ctx.site(at + 12, _le('f2c05a08'))
+        s = here()
+        emit(mov(d, 1280)); scaled(d); emit(mov(16, 720)); scaled(16)
+        emit(0xaa008000 | 16 << 16 | d << 5 | d)    # orr xD,xD,x16,lsl #32
+        emit(B(here(), back))
+        ctx.put(at, [B(at, s)], '[local render scale] the map\'s viewport')
+        if not words: ctx.put(at + 12, [0xd503201f], '[local render scale] the map\'s viewport height: set with its width')
+    # The map's lines (the map screen's yellow frame) are one pixel wide, so they get the same factor as a line width: set with each of these scissors, back to 1 at the
+    # end of the last of the four (bl main+0x1cdd70 at main+0x1e2690), so nothing else is drawn with it. The game never sets a line width itself
+    def line_width():   # nvnCommandBufferSetLineWidth(the game's command buffer, s0)
+        emit(BL(here(), 0x153d50))                                         # x0 = the current command buffer (s0 is kept)
+        emit(ADRP(8, here(), 0x1cc59b0)); emit(LDRX(8, 8, 0x9b0 // 8))     # x8 = the game's pointer to nvnCommandBufferSetLineWidth
+        emit(0xf9400105); emit(0xd63f00a0)                                 # ldr x5,[x8]; blr x5
+    s = here()
+    for d in range(4): scaled(d, size=False)
+    emit(ADRP(17, here(), ctx.state))
+    for w in (0xbd401220, 0x1e2e1001, 0x1e212000,         # ldr s0,[x17,#0x10]; fmov s1,#1.0; fcmp s0,s1
+              0x5400000d | 14 << 5,                       # b.le +14: no line width
+              0x1e2e9001, 0x1e210800,                     # fmov s1,#1.25; fmul s0,s0,s1
+              0xa9bd07e0, 0xa9010fe2, 0xf90013fe):        # stp x0,x1,[sp,#-0x30]!; stp x2,x3,[sp,#0x10]; str x30,[sp,#0x20]
+        emit(w)
+    line_width()
+    for w in (0xf94013fe, 0xa9410fe2, 0xa8c307e0): emit(w)   # ldr x30,[sp,#0x20]; ldp x2,x3,[sp,#0x10]; ldp x0,x1,[sp],#0x30
+    emit(B(here(), 0x15a090))
+    for at in (0x1e1884, 0x1e2280, 0x1e2430, 0x1e2614):
+        ctx.site(at, _le(f'{BL(at, 0x15a090):08x}'))
+        ctx.put(at, [BL(at, s)], '[local render scale] the map\'s scissor')
+    at = 0x1e2690
+    ctx.site(at, _le(f'{BL(at, 0x1cdd70):08x}')); s = here()
+    emit(0xf81f0ffe); emit(BL(here(), 0x1cdd70))             # str x30,[sp,#-16]!; the game's call
+    emit(ADRP(17, here(), ctx.state))
+    for w in (0xbd401220, 0x1e2e1000 | 1, 0x1e212000, 0x5400000d | 7 << 5, 0x1e2e1000): emit(w)   # s0 = the scale; b.le +7: none was set; fmov s0,#1.0
+    line_width()
+    emit(0xf84107fe); emit(0xd65f03c0)                       # ldr x30,[sp],#16; ret
+    ctx.put(at, [BL(at, s)], '[local render scale] line width back to 1 after the map')
+    at = 0x1e1b24
+    ctx.site(at, _le(f'{BL(at, 0x14d17c):08x}')); s = here()
+    for i in range(4):
+        emit(0xb9400030 | i << 10); scaled(16, size=False); emit(0xb9000030 | i << 10)   # ldr w16,[x1,#4i]; ...; str w16,[x1,#4i]   (the caller's own four words)
+    emit(B(here(), 0x14d17c))
+    ctx.put(at, [BL(at, s)], '[local render scale] the map\'s scissor (the passes it records itself)')
+
     ctx.render_scale = 3   # the largest scale the stubs take (4800x2700)
 
 
@@ -116,5 +183,5 @@ FRAME_STEP = {BUILD: render_size}
 # How general each patch is and could be (dm/tools/docs_patches.py "Binding"): see the comment at the top
 BINDING = [
     {'what': 'render size by the host render scale', 'now': 'build', 'goal': 'build', 'purpose': 'rendering',
-     'why': "the renderer's 90 screen-size calls and the render-target pool of this build; a local experiment, kept to the build it was checked on"},
+     'why': "the renderer's 90 screen-size calls, the render-target pool and the map's own targets of this build; a local experiment, kept to the build it was checked on"},
 ]
