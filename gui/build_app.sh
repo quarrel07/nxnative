@@ -98,8 +98,17 @@ if [[ -x "$SCRIPT_DIR/fork_update.sh" ]] && FORK_COMMIT="$(git -C "$REPO_ROOT" r
     /usr/libexec/PlistBuddy -c "Add :NxForkCheckout string $REPO_ROOT" -c "Add :NxForkCommit string $FORK_COMMIT" "$APP_BUNDLE/Contents/Info.plist"
 fi
 
-# Ad-hoc sign so macOS Gatekeeper / launch services accept the bundle locally.
-codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+# Sign with a stable identity when this Mac has one (fork): an ad-hoc signature's designated requirement is the build's own
+# hash, so macOS treats every rebuild as a new app and forgets what was granted to it (Documents folder access, the Developer
+# Tools exemption). A certificate keeps the app's identity across rebuilds. NXNATIVE_SIGN_IDENTITY picks one ("-" for ad-hoc);
+# by default the first "Apple Development" identity in the keychain, else ad-hoc as before.
+SIGN_ID="${NXNATIVE_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $2; exit}')}"
+if [[ -n "$SIGN_ID" && "$SIGN_ID" != "-" ]] && codesign --force --deep --sign "$SIGN_ID" "$APP_BUNDLE" >/dev/null 2>&1; then
+    echo "Signed with: $SIGN_ID"
+else
+    # Ad-hoc sign so macOS Gatekeeper / launch services accept the bundle locally.
+    codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+fi
 touch "$APP_BUNDLE"
 
 echo "Packaged app: $APP_BUNDLE"
