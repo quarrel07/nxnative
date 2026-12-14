@@ -42,7 +42,29 @@ def render_size(ctx):
         ctx.site(at, _le(words))
         ctx.put(at + 12, [B(at + 12, s)], f'[local render scale] screen {which} getter returns the game\'s {which} x the host\'s render scale')
 
-    ctx.render_scale = 3   # the largest scale the stub takes (4800x2700)
+    # The render targets' memory pool: the game allocates one fixed pool of 0xd001000 bytes (208 MB, main+0x153530; flags 0xa1) and places its render targets in it
+    # itself. Sized for 1600x900, it holds six 3840x2160 targets; the seventh gets no memory (the game's placement returns offset 0: a texture at 0x200, then a black
+    # screen or a crash). The pool grows with the square of the scale (2.4: about 1.2 GB), rounded up to 4 KB; the game's heap grows with game.tsv's app_pool.
+    at = 0x153530
+    ctx.site(at, _le('5282001572a1a015'))   # mov w21,#0x1000; movk w21,#0xd00,lsl #16
+    s = here()
+    emit(0x52820015); emit(0x72a1a015)      # the game's 0xd001000
+    emit(ADRP(17, here(), ctx.state))
+    for w in (0xbd401230,   # ldr s16,[x17,#0x10]   the host's render scale
+              0x1e2e1011,   # fmov s17,#1.0
+              0x1e312200,   # fcmp s16,s17
+              0x540000ed,   # b.le +7               1.0 or less, none written or NaN: the game's own
+              0x1e2302b1,   # ucvtf s17,w21
+              0x1e300a31,   # fmul s17,s17,s16
+              0x1e300a31,   # fmul s17,s17,s16      x scale squared
+              0x1e390235,   # fcvtzu w21,s17
+              0x110006b5 | 1 << 22,   # add w21,w21,#1,lsl #12
+              0x12144eb5):  # and w21,w21,#0xfffff000
+        emit(w)
+    emit(B(here(), at + 8))
+    ctx.put(at, [B(at, s)], '[local render scale] render target memory pool (208 MB) x the square of the host\'s render scale')
+
+    ctx.render_scale = 3   # the largest scale the stubs take (4800x2700)
 
 
 FRAME_STEP = {BUILD: render_size}

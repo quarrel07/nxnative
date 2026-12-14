@@ -110,6 +110,22 @@ def render_size(ctx):
         stub(at, [0x52808701, 0x32190fe0, 0x32190fe2, 0xaa0103e3], at + 16, 'full-screen texture size x the host\'s render scale',
              lambda: (emit(mov(0, W0)), scale(0), emit(mov(1, H0)), scale(1), emit(0x2a0003e2), emit(0xaa0103e3)))   # mov w2,w0; mov x3,x1
 
+    # The 3D size: after that, a setup step (main+0xab00) writes the sizes the game draws its 3D at: handheld 1024x576 (+0x6e38) and docked 1408x792 (+0x6e40),
+    # below the 1920x1080 it outputs. Above a scale of 1.0 the docked 3D size becomes the scaled 1920x1080 (2.0: 3840x2160), so the 3D is drawn at the output's
+    # size; at 1.0 or less it stays the game's 1408x792. mov x8,#1408 at main+0xab44 branches to the stub, which comes back to the game's adrp at main+0xab48;
+    # its movk x8,#792,lsl #32 at main+0xab50 becomes a nop (the stub makes all of x8)
+    site(0xab44, _le([0xd280b008])); site(0xab50, _le([0xf2c06308]))
+    s = here()
+    emit(ADRP(17, here(), ctx.state))
+    for w in (0xbd401230, 0x1e2e1011, 0x1e312200):   # ldr s16,[x17,#0x10]; fmov s17,#1.0; fcmp s16,s17
+        emit(w)
+    ble = here(); emit(0x5400000d | 27 << 5)         # b.le +27: the game's size (packed is 25 words, then the branch back)
+    packed(8); emit(B(here(), 0xab48))
+    own = here(); emit(0xd280b008); emit(0xf2c06308); emit(B(here(), 0xab48))   # mov x8,#1408; movk x8,#792,lsl #32
+    assert own - ble == 27 * 4, 'docked 3D size stub: b.le must reach the game\'s size'
+    put(0xab44, [B(0xab44, s)], '[local render scale] docked 3D size (1408x792) -> the scaled output size')
+    put(0xab50, [0xd503201f], '[local render scale] the stub makes the docked 3D size: nop')
+
     ctx.render_scale = 3   # the largest scale the stubs take (5760x3240)
 
 

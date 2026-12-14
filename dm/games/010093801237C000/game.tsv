@@ -28,10 +28,11 @@ zip_store	.bctex:.webm:.bfstm:.metallib
 # The NPDM declares no system resource (META +0x14 = 0), so there is no virtual address memory: the game uses SetHeapSize. main's bss is about 1.8 GB (0x70cd2fa0, the engine's static heap); it is part of the module image, not of the block below.
 # Measured (DM_SVC=1): the alias region gets one page (4 KB) mapped during SDK initialization; thread stacks go into the stack region through MapMemory; the heap request is pool − used = 0x58800000 (1.38 GB, with the 1.8 GB bss counted as used).
 # So the block needs only 2.25 GB = 256 MB in front + 256 MB alias region + 256 MB stack region + 1.5 GB heap region; with main's 1.9 GB image that is about 4.3 GB, below the 5 GB proven on a phone (D2R). The application pool is still the Switch's 3285 MB
-mem_reserve	0x90000000
+# [local 4K experiment] 2 GB more heap region (and app_pool) than the Switch's: the render-scale stub grows the render-target pool with the square of the scale
+mem_reserve	0x110000000
 mem_alias	0x10000000
 mem_stack	0x10000000
-app_pool	0xCD500000
+app_pool	0x14D500000
 
 # ---- Shader split (shader_split.py; MSHD containers) ----
 shader_groups	/system/shd/=shd
