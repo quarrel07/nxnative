@@ -157,6 +157,11 @@ public struct CheckoutState: Equatable, Sendable {
         // commit counts as already built). For an ancestor this is exactly commit..HEAD.
         let range = ["--cherry-pick", "--right-only", "\(commit)...HEAD"]
         if let profile, !profile.isEmpty {
+            // Nothing that goes into this game's app differs from the app's commit (for example a change and its revert, or
+            // only other games' and the GUI's files): current, however many commits lie between.
+            let sharedPaths = ["--", ".", Self.otherGamesPathspec, ":(exclude)gui"], ownPaths = ["--", "dm/games/\(profile)"]
+            if git(["diff", "--quiet", commit, "HEAD"] + sharedPaths)?.status == 0,
+               git(["diff", "--quiet", commit, "HEAD"] + ownPaths)?.status == 0 { return .current }
             guard let shared = git(["rev-list"] + range + ["--", ".", Self.otherGamesPathspec, ":(exclude)gui"]),
                   shared.status == 0,
                   let own = git(["rev-list"] + range + ["--", "dm/games/\(profile)"]), own.status == 0 else { return .unknown }

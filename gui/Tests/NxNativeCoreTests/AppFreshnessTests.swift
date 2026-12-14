@@ -127,4 +127,19 @@ final class AppFreshnessTests: XCTestCase {
         // a commit git doesn't have is still another branch
         XCTAssertEqual(checkout.freshness(appChain: "f0ec029c3651", appCommit: "eeeeeeeeeeee", profile: "0100000000000001", git: rebased), .notInHistory(commit: "eeeeeeeeeeee"))
     }
+
+    /// A change and its revert leave the game's files as they were: current, though two commits lie between.
+    func testNoDifferenceInTheGamesFilesIsCurrent() {
+        let spec = CheckoutState.otherGamesPathspec
+        let reverted: CheckoutState.Git = { args in
+            switch args {
+            case ["merge-base", "--is-ancestor", "bbbbbbbbbbbb", "HEAD"]: return (0, "")
+            case ["diff", "--quiet", "bbbbbbbbbbbb", "HEAD", "--", ".", spec, ":(exclude)gui"]: return (0, "")
+            case ["diff", "--quiet", "bbbbbbbbbbbb", "HEAD", "--", "dm/games/0100000000000001"]: return (0, "")
+            case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD", "--", ".", spec, ":(exclude)gui"]: return (0, "c1\nc2\n")
+            default: return (128, "")
+            }
+        }
+        XCTAssertEqual(checkout.freshness(appChain: "f0ec029c3651", appCommit: "bbbbbbbbbbbb", profile: "0100000000000001", git: reverted), .current)
+    }
 }
