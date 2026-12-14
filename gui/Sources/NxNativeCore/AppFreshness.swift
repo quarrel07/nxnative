@@ -133,6 +133,13 @@ public struct CheckoutState: Equatable, Sendable {
     /// Every game profile folder (dm/games/ and a 16-digit title ID), excluded: one game's patches never go into another's app.
     static let otherGamesPathspec = ":(exclude,glob)dm/games/" + String(repeating: "[0-9A-Fa-f]", count: 16) + "/**"
 
+    /// Documentation and test folders, excluded: no game build reads them. Only folders that gui/bundle_repo.py also leaves out
+    /// of the build files in NxNative.app (games are built from those, without them); anything else still counts.
+    static let docsAndTestsPathspec = ["docs", "dm/host/tests", "dm/gfx/tests", "dm/tools/tests", "dm/ios/tests"].map { ":(exclude)\($0)" }
+
+    /// The files that go into every game's app: everything but the profiles, the GUI app's sources, documentation and tests.
+    static let sharedPathspec = ["--", ".", otherGamesPathspec, ":(exclude)gui"] + docsAndTestsPathspec
+
     private func stripDirty(_ commit: String) -> String {
         commit.hasSuffix("+dirty") ? String(commit.dropLast("+dirty".count)) : commit
     }
@@ -140,7 +147,7 @@ public struct CheckoutState: Equatable, Sendable {
     /// The app's commit against HEAD: .current, .behind, .notInHistory, .unknown when git fails, or nil when there is no
     /// commit to compare (the app has no stamp, or the checkout no HEAD). With a profile (the game's folder name in dm/games,
     /// its title ID), only the commits that can change that game's build count: those that touch its own folder, or anything
-    /// outside dm/games/<title ID>/ and gui/ (another game's profile or the GUI app's sources do not go into this game's app).
+    /// outside dm/games/<title ID>/, gui/, docs/ and the test folders (none of those go into this game's app).
     private func commitRelation(_ appCommit: String?, profile: String? = nil, git: Git) -> AppFreshness? {
         guard let head, let raw = appCommit?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
         let cleanHead = stripDirty(head)
@@ -159,12 +166,12 @@ public struct CheckoutState: Equatable, Sendable {
         if let profile, !profile.isEmpty {
             // Nothing that goes into this game's app differs from the app's commit (for example a change and its revert, or
             // only other games' and the GUI's files): current, however many commits lie between.
-            let sharedPaths = ["--", ".", Self.otherGamesPathspec, ":(exclude)gui"], ownPaths = ["--", "dm/games/\(profile)"]
+            let sharedPaths = Self.sharedPathspec, ownPaths = ["--", "dm/games/\(profile)"]
             if git(["diff", "--quiet", commit, "HEAD"] + sharedPaths)?.status == 0,
                git(["diff", "--quiet", commit, "HEAD"] + ownPaths)?.status == 0 { return .current }
-            guard let shared = git(["rev-list"] + range + ["--", ".", Self.otherGamesPathspec, ":(exclude)gui"]),
+            guard let shared = git(["rev-list"] + range + sharedPaths),
                   shared.status == 0,
-                  let own = git(["rev-list"] + range + ["--", "dm/games/\(profile)"]), own.status == 0 else { return .unknown }
+                  let own = git(["rev-list"] + range + ownPaths), own.status == 0 else { return .unknown }
             let lines = { (s: String) in s.split(whereSeparator: \.isNewline).map(String.init) }
             let n = Set(lines(shared.output) + lines(own.output)).count
             return n == 0 ? .current : .behind(commits: n)

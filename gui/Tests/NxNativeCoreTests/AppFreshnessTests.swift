@@ -86,11 +86,11 @@ final class AppFreshnessTests: XCTestCase {
 
     /// A commit that only touches another game's profile does not make this game's app behind; its own profile's and shared files' commits do, once each.
     func testOnlyCommitsThatCanChangeTheGameCount() {
-        let spec = CheckoutState.otherGamesPathspec
+        let spec = CheckoutState.sharedPathspec
         let history: CheckoutState.Git = { args in
             switch args {
             case ["merge-base", "--is-ancestor", "bbbbbbbbbbbb", "HEAD"]: return (0, "")
-            case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD", "--", ".", spec, ":(exclude)gui"]: return (0, "")              // only other games' folders changed
+            case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD"] + spec: return (0, "")              // only other games' folders changed
             case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD", "--", "dm/games/0100000000000001"]: return (0, "")
             case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD", "--", "dm/games/0100000000000002"]: return (0, "c1\nc2\n")
             default: return (128, "")
@@ -101,7 +101,7 @@ final class AppFreshnessTests: XCTestCase {
         let shared: CheckoutState.Git = { args in
             switch args {
             case ["merge-base", "--is-ancestor", "bbbbbbbbbbbb", "HEAD"]: return (0, "")
-            case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD", "--", ".", spec, ":(exclude)gui"]: return (0, "c1\nc3\n")
+            case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD"] + spec: return (0, "c1\nc3\n")
             case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD", "--", "dm/games/0100000000000002"]: return (0, "c1\nc2\n")
             default: return (128, "")
             }
@@ -113,12 +113,12 @@ final class AppFreshnessTests: XCTestCase {
     /// After a fork update rebases our commits, an app's commit is no longer an ancestor of HEAD but git still has it:
     /// it is compared by content (rebased copies don't count), not called another branch.
     func testARebasedBuildIsComparedNotCalledAnotherBranch() {
-        let spec = CheckoutState.otherGamesPathspec
+        let spec = CheckoutState.sharedPathspec
         let rebased: CheckoutState.Git = { args in
             switch args {
             case ["merge-base", "--is-ancestor", "dddddddddddd", "HEAD"]: return (1, "")
             case ["cat-file", "-e", "dddddddddddd^{commit}"]: return (0, "")
-            case ["rev-list", "--cherry-pick", "--right-only", "dddddddddddd...HEAD", "--", ".", spec, ":(exclude)gui"]: return (0, "u1\n")
+            case ["rev-list", "--cherry-pick", "--right-only", "dddddddddddd...HEAD"] + spec: return (0, "u1\n")
             case ["rev-list", "--cherry-pick", "--right-only", "dddddddddddd...HEAD", "--", "dm/games/0100000000000001"]: return (0, "")
             default: return (128, "")
             }
@@ -130,16 +130,58 @@ final class AppFreshnessTests: XCTestCase {
 
     /// A change and its revert leave the game's files as they were: current, though two commits lie between.
     func testNoDifferenceInTheGamesFilesIsCurrent() {
-        let spec = CheckoutState.otherGamesPathspec
+        let spec = CheckoutState.sharedPathspec
         let reverted: CheckoutState.Git = { args in
             switch args {
             case ["merge-base", "--is-ancestor", "bbbbbbbbbbbb", "HEAD"]: return (0, "")
-            case ["diff", "--quiet", "bbbbbbbbbbbb", "HEAD", "--", ".", spec, ":(exclude)gui"]: return (0, "")
+            case ["diff", "--quiet", "bbbbbbbbbbbb", "HEAD"] + spec: return (0, "")
             case ["diff", "--quiet", "bbbbbbbbbbbb", "HEAD", "--", "dm/games/0100000000000001"]: return (0, "")
-            case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD", "--", ".", spec, ":(exclude)gui"]: return (0, "c1\nc2\n")
+            case ["rev-list", "--cherry-pick", "--right-only", "bbbbbbbbbbbb...HEAD"] + spec: return (0, "c1\nc2\n")
             default: return (128, "")
             }
         }
         XCTAssertEqual(checkout.freshness(appChain: "f0ec029c3651", appCommit: "bbbbbbbbbbbb", profile: "0100000000000001", git: reverted), .current)
+    }
+
+    /// In a real repository: documentation and test commits don't make a game's app behind, code does, also in a commit that
+    /// touches both, and so does a test folder the bundled build files keep.
+    func testDocsAndTestsDoNotCountButCodeDoes() throws {
+        let repo = FileManager.default.temporaryDirectory.appendingPathComponent("nxnative-freshness-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: repo) }
+        let git = CheckoutState.systemGit(repoRoot: repo)
+        func commit(_ files: [String]) throws -> String {
+            for file in files {
+                let url = repo.appendingPathComponent(file)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try UUID().uuidString.write(to: url, atomically: true, encoding: .utf8)
+            }
+            XCTAssertEqual(git(["add", "-A"])?.status, 0)
+            XCTAssertEqual(git(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "c"])?.status, 0)
+            return try XCTUnwrap(git(["rev-parse", "--short=12", "HEAD"])).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        func freshness(of app: String) -> AppFreshness {
+            CheckoutState.read(repoRoot: repo, git: git).freshness(appChain: nil, appCommit: app, profile: "0100000000000001", git: git)
+        }
+        XCTAssertEqual(git(["init", "-q"])?.status, 0)
+        let built = try commit(["dm/host/loader.c", "dm/games/0100000000000001/patches.py"])
+        for folder in ["docs", "docs/reference", "dm/host/tests", "dm/gfx/tests", "dm/tools/tests", "dm/ios/tests"] { _ = try commit(["\(folder)/file"]) }
+        XCTAssertEqual(freshness(of: built), .current)
+        _ = try commit(["docs/reference/file", "dm/host/loader.c"])
+        XCTAssertEqual(freshness(of: built), .behind(commits: 1))
+        _ = try commit(["dm/gfx/tex/tests/file"])
+        XCTAssertEqual(freshness(of: built), .behind(commits: 2))
+        _ = try commit(["dm/games/0100000000000001/patches.py"])
+        XCTAssertEqual(freshness(of: built), .behind(commits: 3))
+    }
+
+    /// The skipped test folders are ones gui/bundle_repo.py leaves out of the build files: a folder it starts to ship must count again.
+    func testSkippedFoldersAreNotInTheBundledBuildFiles() throws {
+        let gui = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let script = try String(contentsOf: gui.appendingPathComponent("bundle_repo.py"), encoding: .utf8)
+        XCTAssertTrue(script.contains("TOP_LEVEL_ENTRIES = ('LICENSE', 'scripts', 'dm')"))   // no docs
+        for spec in CheckoutState.docsAndTestsPathspec where spec != ":(exclude)docs" {
+            XCTAssertTrue(script.contains("'\(spec.dropFirst(":(exclude)".count))',"), spec)
+        }
     }
 }
