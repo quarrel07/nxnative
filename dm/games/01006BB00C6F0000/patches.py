@@ -180,5 +180,5 @@ def render_size(ctx):
 
 
 FRAME_STEP = {'909e904af78ac1b8deefe97ab2ccdb51': render_size}
-BINDING.append({'what': 'render size by the host render scale', 'now': 'build', 'goal': 'build', 'purpose': 'local experiment',
+BINDING.append({'what': 'render size by the host render scale', 'now': 'build', 'goal': 'build', 'purpose': 'rendering',
                 'why': 'six 1920x1080 constants of this build; a local experiment, kept to the build it was checked on'})

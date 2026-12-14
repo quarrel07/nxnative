@@ -115,6 +115,6 @@ FRAME_STEP = {BUILD: render_size}
 
 # How general each patch is and could be (dm/tools/docs_patches.py "Binding"): see the comment at the top
 BINDING = [
-    {'what': 'render size by the host render scale', 'now': 'build', 'goal': 'build', 'purpose': 'local experiment',
+    {'what': 'render size by the host render scale', 'now': 'build', 'goal': 'build', 'purpose': 'rendering',
      'why': "the renderer's 90 screen-size calls and the render-target pool of this build; a local experiment, kept to the build it was checked on"},
 ]

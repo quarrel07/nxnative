@@ -143,3 +143,9 @@ def render_size(ctx):
 MATCH_FRAME_STEP = {'main': [
     {'name': 'render size from the host\'s render scale (local experiment)', 'locate': locate, 'stub': render_size, 'reviewed': ['v0']},
 ]}
+
+# How general each patch is and could be (dm/tools/docs_patches.py "Binding", listed in docs/agents/game-patches.md)
+BINDING = [
+    {'what': "render size from the host's render scale (local experiment)", 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
+     'why': "the 1600x900 docked size is a constant at fixed places of this build, each word checked before it is replaced; no build ID is asked for, but a build whose words differ gets no stub; a local experiment"},
+]

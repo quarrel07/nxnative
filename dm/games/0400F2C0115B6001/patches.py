@@ -91,3 +91,9 @@ def render_size(ctx):
 MATCH_FRAME_STEP = {'main': [
     {'name': 'render size from the host\'s render scale (local experiment)', 'locate': locate, 'stub': render_size, 'reviewed': ['v0']},
 ]}
+
+# How general each patch is and could be (dm/tools/docs_patches.py "Binding", listed in docs/agents/game-patches.md)
+BINDING = [
+    {'what': "render size from the host's render scale, 3840x2160 output and 3D canvas (local experiment)", 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
+     'why': "the view size function and the scene's target sizes at fixed places of this build, each word checked before it is replaced; no build ID is asked for, but a build whose words differ gets no stub; a local experiment"},
+]

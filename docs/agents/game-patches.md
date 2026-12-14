@@ -57,7 +57,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 ## Fingerprint watch list
 
-High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patch groups across `dm/games/*/patches.py`, [sdk_patches.py](../../dm/tools/sdk_patches.py) and [engine_patches.py](../../dm/tools/engine_patches.py), sorted by functions × variants. Across all patch files: 6 `fixed` (`build`-bound) patches, 51 `fingerprint` / `fingerprint + find` groups (20 already carrying multiple variants), and 77 `structural` groups. These are not automatically wrong — a 1-function fingerprint on a finished game is fine — but high-fanout or actively updated titles here are the best candidates for structural locators.
+High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patch groups across `dm/games/*/patches.py`, [sdk_patches.py](../../dm/tools/sdk_patches.py) and [engine_patches.py](../../dm/tools/engine_patches.py), sorted by functions × variants. Across all patch files: 6 `fixed` (`build`-bound) patches, 51 `fingerprint` / `fingerprint + find` groups (20 already carrying multiple variants), and 79 `structural` groups. These are not automatically wrong — a 1-function fingerprint on a finished game is fine — but high-fanout or actively updated titles here are the best candidates for structural locators.
 
 | Locator | Functions | Variants | Patch | Where |
 |---|---:|---:|---|---|
@@ -105,6 +105,8 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 | [Mario Tennis Aces](#mario-tennis-aces) | 0 | 0 | 0 | 1 | 0 | `game` → `engine` | `structural` |
 | [METAL GEAR SOLID: Peace Walker - Master Collection Version (Game)](#metal-gear-solid-peace-walker---master-collection-version-game) | 0 | 0 | 3 | 1 | 0 | `game` ×2 | `structural` |
 | [METAL GEAR SOLID: Peace Walker - Master Collection Version (Japan, Game)](#metal-gear-solid-peace-walker---master-collection-version-japan-game) | 0 | 0 | 3 | 1 | 0 | `game` ×2 | `structural` |
+| [Metroid Dread](#metroid-dread) | 0 | 0 | 92 | 0 | 0 | `build` | `fixed` |
+| [Metroid Prime Remastered](#metroid-prime-remastered) | 0 | 0 | 19 | 0 | 0 | `game` | `structural` |
 | [Minecraft Dungeons II](#minecraft-dungeons-ii) | 0 | 0 | 2 | 0 | 0 | `game` ×2 | `structural` |
 | [NARUTO SHIPPUDEN™: Ultimate Ninja® STORM 3 Full Burst](#naruto-shippuden-ultimate-ninja-storm-3-full-burst) | 0 | 0 | 0 | 1 | 0 | `game` | `fingerprint` |
 | [NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS](#naruto-x-boruto-ultimate-ninja-storm-connections) | 0 | 0 | 6 | 0 | 0 | `game` | `structural` |
@@ -149,9 +151,10 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 | [The Legend of Heroes: Trails from Zero](#the-legend-of-heroes-trails-from-zero) | 0 | 0 | 0 | 1 | 0 | `game` → `engine` | `structural` |
 | [The Legend of Heroes: Trails into Reverie](#the-legend-of-heroes-trails-into-reverie) | 0 | 0 | 0 | 1 | 0 | `game` | `fingerprint` (2 variants) |
 | [The Legend of Zelda: Breath of the Wild](#the-legend-of-zelda-breath-of-the-wild) | 0 | 0 | 64 | 0 | 0 | `game` ×2, `build` → `game` | `structural`, `fingerprint + find` (16 fns), `fixed` |
-| [The Legend of Zelda: Link's Awakening](#the-legend-of-zelda-links-awakening) | 0 | 0 | 0 | 1 | 0 | `game` | `structural` |
+| [The Legend of Zelda: Link's Awakening](#the-legend-of-zelda-links-awakening) | 0 | 0 | 18 | 1 | 0 | `game`, `build` | `structural`, `fixed` |
 | [The Legend of Zelda: Ocarina of Time](#the-legend-of-zelda-ocarina-of-time) | 0 | 0 | 4 | 3 | 0 | `game` ×7 | `structural`, `fingerprint + find` (31 fns) |
 | [The Legend of Zelda: Tears of the Kingdom](#the-legend-of-zelda-tears-of-the-kingdom) | 0 | 0 | 18 | 0 | 0 | `game` ×2 | `fingerprint + find` (6 fns) |
+| [The Legend of Zelda: Tears of the Kingdom – Nintendo Switch 2 Edition](#the-legend-of-zelda-tears-of-the-kingdom--nintendo-switch-2-edition) | 0 | 0 | 6 | 0 | 0 | `game` | `structural` |
 | [Tomodachi Life: Living the Dream](#tomodachi-life-living-the-dream) | 0 | 0 | 1 | 0 | 0 | `game` | `structural` |
 | [Trails in the Sky 1st Chapter](#trails-in-the-sky-1st-chapter) | 0 | 0 | 0 | 1 | 0 | `game` → `engine` | `structural` |
 | [Trails in the Sky 1st Chapter (Asia)](#trails-in-the-sky-1st-chapter-asia) | 0 | 0 | 0 | 1 | 0 | `game` → `engine` | `structural` |
@@ -594,6 +597,120 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 
 - **anchored cut** (`structural`, `main` of builds without CUTS): Peace Walker native 60 Hz timing: its image-anchored locator
 - **anchored stub** (`structural`, `main` of builds without STUBS): render-thread synchronization: the unique ClearEvent/WaitEvent/SignalEvent render-thread handshake, on the reviewed builds `+0x18`, `+0x190` in it (wait_render: `+0x60`); `+0x18`, `+0x188` in it (wait_render: `+0x60`)
+
+### Metroid Dread
+
+[Metroid Dread](../../dm/games/010093801237C000/README.md), `010093801237C000`, [patches.py](../../dm/games/010093801237C000/patches.py).
+
+- **`build`**, rendering, at goal, judgement: render size by the host render scale. The renderer's 90 screen-size calls and the render-target pool of this build; a local experiment, kept to the build it was checked on
+
+- **2.1.0 `main`** `646761f6…` ([patches.py:18](../../dm/games/010093801237C000/patches.py#L18))
+  <details><summary>92 frame-step sites</summary>
+
+  - frame step `+0x768d0`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x76900`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x150cc0`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x150cc8`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x153530`: [local render scale] render target memory pool (208 MB) x the square of the host's render scale
+  - frame step `+0x153544`: [local render scale] render target pool from the heap past the Switch's size when scaled
+  - frame step `+0x1590a0`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1590a8`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1590ec`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1590f4`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x159190`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x159198`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1592a0`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1592b4`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1592c8`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1592d0`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1c7e7c`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1c7e90`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1c9584`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1c9588`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1c958c`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1c959c`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1c95ac`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1c95b4`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1c95c0`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1c95c8`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1c95dc`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1c95e4`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1c95f0`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1c95f8`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1c9608`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1c9620`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1ca5c4`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1ca5e4`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1cc484`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1cc49c`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1cca50`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1cca58`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1d55a4`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1d55ac`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1d710c`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1d711c`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1d8364`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1d836c`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1d8618`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1d8630`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1d87c4`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1d87cc`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1d8a24`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1d8a2c`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1d8aa4`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1d8ab0`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1d8af4`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1d8afc`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1d8ed0`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1d8ed8`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1d9924`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1d9934`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1dbf38`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1dbf4c`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1dc17c`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1dc184`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1dcbdc`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1dcbe4`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1dedf8`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1dee08`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1e03e0`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1e03e8`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1e84dc`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1e84f0`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1e8510`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1e8518`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1fc0e4`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1fc0ec`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1fc9f0`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1fc9f8`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1ffcbc`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1ffccc`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1ffd14`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1ffd1c`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1ffd2c`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1ffd34`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1ffd80`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1ffd90`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x1ffda4`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1ffdc0`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1ffdc8`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x1ffde4`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x21960c`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x219624`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+  - frame step `+0x219758`: [local render scale] renderer's screen width -> the game's width x the host's render scale
+  - frame step `+0x219794`: [local render scale] renderer's screen height -> the game's height x the host's render scale
+
+  </details>
+
+  - render scale stub (the launcher offers DM_RENDER_SCALE)
+
+### Metroid Prime Remastered
+
+[Metroid Prime Remastered](../../dm/games/010012101468C000/README.md), `010012101468C000`, [patches.py](../../dm/games/010012101468C000/patches.py).
+
+- **`game`**, rendering, at goal, judgement: render size from the host's render scale (local experiment). The 1600x900 docked size is a constant at fixed places of this build, each word checked before it is replaced; no build ID is asked for, but a build whose words differ gets no stub; a local experiment
+
+- **anchored frame step** (`structural`, `main` of builds without FRAME_STEP): render size from the host's render scale (local experiment): its image-anchored locator, its sites checked in each build's code; on the reviewed builds `+0xf4634`, `+0xf4d70`, `+0xf4d7c`, `+0x11dfe0`, `+0x11dff0`, `+0x1a5cc0`, `+0x1a5cc8`, `+0x3a49cc`, `+0x3c6384`, `+0x3c638c`, `+0x3c6508`, `+0x3c6510`, `+0x3c6f80`, `+0x3c6f88`, `+0xb31628`, `+0xb3313c`, `+0xb4c59c`, `+0xbe5c94`, `+0xfb0e10` in it
 
 ### Minecraft Dungeons II
 
@@ -1042,7 +1159,33 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 [The Legend of Zelda: Link's Awakening](../../dm/games/01006BB00C6F0000/README.md), `01006BB00C6F0000`, [patches.py](../../dm/games/01006BB00C6F0000/patches.py).
 
 - **`game`**, race, at goal, checked: 1.0.0 (main+0x10ccfa0) and 1.1.0 (main+0x10cd070) structural match and rewrite parity offline; completion task race and release vtable in 1.1.0: PhysX completion task release. A lifetime race in the game's own completion task (its release slot serves this one vtable)
+- **`build`**, rendering, at goal, judgement: render size by the host render scale. Six 1920x1080 constants of this build; a local experiment, kept to the build it was checked on
 
+- **1.1.0 `main`** `909e904a…` ([patches.py:182](../../dm/games/01006BB00C6F0000/patches.py#L182))
+  <details><summary>18 frame-step sites</summary>
+
+  - frame step `+0xaa6c`: [local render scale] graphics heap (750 MB) grown by the render-target pool's growth
+  - frame step `+0xaa9c`: [local render scale] render-target pool (424 MB) x the square of the host's render scale
+  - frame step `+0xab44`: [local render scale] first docked 3D size (1408x792) -> the scaled output size
+  - frame step `+0xab50`: [local render scale] the stub makes the first docked 3D size: nop
+  - frame step `+0x913a10`: [local render scale] full-screen texture size x the host's render scale
+  - frame step `+0x913a68`: [local render scale] full-screen texture size x the host's render scale
+  - frame step `+0x913ab0`: [local render scale] full-screen texture size x the host's render scale
+  - frame step `+0x913af8`: [local render scale] full-screen texture size x the host's render scale
+  - frame step `+0xfdabc0`: [local render scale] light tiles: the most (1920.0 or 1080.0) x the host's render scale
+  - frame step `+0xfdabd4`: [local render scale] light tiles: the most (1920.0 or 1080.0) x the host's render scale
+  - frame step `+0xfedb20`: [local render scale] graphics heap (750 MB) grown by the render-target pool's growth
+  - frame step `+0x1015a04`: [local render scale] docked render size x the host's render scale
+  - frame step `+0x1019808`: [local render scale] docked viewport (1920.0x1080.0) x the host's render scale
+  - frame step `+0x1019820`: [local render scale] docked scissor x the host's render scale
+  - frame step `+0x101d8cc`: [local render scale] render-target pool size read whole (ldr x1), not as a signed 32-bit number
+  - frame step `+0x101dbe0`: [local render scale] window texture size x the host's render scale
+  - frame step `+0x10237d8`: [local render scale] docked crop x the host's render scale
+  - frame step `+0x1023d5c`: [local render scale] docked 3D size (dynamic-resolution level) -> the scaled output size
+
+  </details>
+
+  - render scale stub (the launcher offers DM_RENDER_SCALE)
 - **anchored cut** (`structural`, `main` of builds without CUTS): PhysX completion task release: its image-anchored locator
 
 ### The Legend of Zelda: Ocarina of Time
@@ -1070,6 +1213,14 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 - **`game`**, frame rate, at goal, checked: 1.4.3 main: all six functions located uniquely and rewritten byte-identical to the former fingerprinted rule; 1.0.0 main (different interval-based timing object): fails closed cleanly with no state page; 1.4.2's nine sites and x25/s9 fade registers verified against PR #793 disassembly and synthetic image tests: 60 fps frame step and render scale. The game's own 1.4.x timing object, anchored on the one caller of nn::oe::TryPopNotificationMessage (which calls the frame step directly) and locating all six functions and their registers structurally with full code checks, so updates that move code or reallocate registers (such as 1.4.2's D-pad fade using x25/s9 vs 1.4.3's x24/s10) match without per-build addresses or whole-function fingerprints; no engine sibling shares the code (BotW, SMO, MK8D, ACNH, Splatoon 2 / 3, Kirby, Mario Party, Ocarina, Smash, Metroid Dread, Origami King: no exact match, 2026-11-09)
 
 - **anchored frame step** (`fingerprint + find`, `main` of builds without FRAME_STEP): 60 fps frame step and render scale: the one function that calls `_ZN2nn2oe25TryPopNotificationMessageEPj`, its sites checked in each build's code; on the reviewed builds `-0x232f5c`, `-0x93b74`, `-0x915d4`, `-0x4ed88`, `+0x24`, `+0x34`, `+0x4c`, `+0x6aee4`, `+0x33abc4`, `+0x33ac40`, `+0x683304` from the anchor (frame step: `+0x18`; game step reader 2: `+0x4c`, `+0x58`; menu fade: `+0x130`; swapchain argument: `+0x1a4`; view render size: `+0x9c`, `+0x15c`); `+0x34`, `+0x4c` in it (frame step: `+0x18`; game step reader 2: `+0x4c`, `+0x58`; menu fade: `+0x130`; swapchain argument: `+0x1a4`; view render size: `+0x9c`, `+0x15c`); launcher capabilities on matching builds: FRAME_STEP_VARIABLE
+
+### The Legend of Zelda: Tears of the Kingdom – Nintendo Switch 2 Edition
+
+[The Legend of Zelda: Tears of the Kingdom – Nintendo Switch 2 Edition](../../dm/games/0400F2C0115B6001/README.md), `0400F2C0115B6001`, [patches.py](../../dm/games/0400F2C0115B6001/patches.py).
+
+- **`game`**, rendering, at goal, judgement: render size from the host's render scale, 3840x2160 output and 3D canvas (local experiment). The view size function and the scene's target sizes at fixed places of this build, each word checked before it is replaced; no build ID is asked for, but a build whose words differ gets no stub; a local experiment
+
+- **anchored frame step** (`structural`, `main` of builds without FRAME_STEP): render size from the host's render scale (local experiment): its image-anchored locator, its sites checked in each build's code; on the reviewed builds `+0x8682b4`, `+0x868378`, `+0xd53b10`, `+0xd53b1c`, `+0xd53b2c`, `+0xd53b3c` in it
 
 ### Tomodachi Life: Living the Dream
 
@@ -1242,6 +1393,7 @@ Profile keys (`game.tsv`) whose value changes what the host does, set away from 
 | `launch_param lang8 f32:0.5 f32:1` | [Super Mario 3D All-Stars: Super Mario Sunshine](../../dm/games/010049900F546002/README.md) | `game`, at goal | what another program of the application hands over with oe::ExecuteProgram, for one run alone |
 | `launch_param lang8 f32:1.12 f32:2.24` | [Super Mario 3D All-Stars: Super Mario 64](../../dm/games/010049900F546001/README.md) | `game`, at goal | what another program of the application hands over with oe::ExecuteProgram, for one run alone |
 | `mem_alias_align 0x100000000` | [Spelunky 2](../../dm/games/01007EC013ABC000/README.md) | `game`, at goal | the game's own allocator chooses windows by the base address's low bits; the host honors the profile's alignment without an offset patch |
+| `mem_alias_align 0x200000` | [Metroid Prime Remastered](../../dm/games/010012101468C000/README.md) | `game`, at goal | the game's own allocator chooses windows by the base address's low bits; the host honors the profile's alignment without an offset patch |
 | `present_snap on` | [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) | `game` → `host`, kept: 97 of 98 profiles run cleanly with DM_PRESENT_SNAP=0; enabling snapshots host-wide adds up to 1 frame of latency, 2 extra swapchain textures + GPU copies, and disables late latch, standing-frame drain, DM_PRESENT_SCREEN, and 60 Hz windowed links at 30 fps (2026-12-15) | keeps a 2-image swapchain from idling between frames on iPhone 17 Pro Max (Breath of the Wild 30 → 60 fps), at the cost of extra memory and display latency |
 | `programs 1=010044700DEB0001` | [Assassin’s Creed The Rebel Collection](../../dm/games/010044700DEB0000/README.md) | `game`, at goal | which programs a game has that this host can run: a fact of its files, the profiles that exist for them |
 | `programs 1=010049900F546001 2=010049900F546002` | [Super Mario 3D All-Stars](../../dm/games/010049900F546000/README.md) | `game`, at goal | which programs a game has that this host can run: a fact of its files, the profiles that exist for them |
