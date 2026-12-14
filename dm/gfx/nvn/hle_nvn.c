@@ -5093,7 +5093,29 @@ NVN(nvnSamplerCompare, NVNboolean, const NVNsampler *a, const NVNsampler *b) {
 }
 
 // Texture builder / texture / view
-NVN(nvnTextureBuilderSetSize2D, void, NVNtextureBuilder *b, int w, int h) { TB(b)->d.width = w; TB(b)->d.height = h; TB(b)->d.depth = 1; }
+NVN(nvnTextureBuilderSetSize2D, void, NVNtextureBuilder *b, int w, int h) {
+    TB(b)->d.width = w; TB(b)->d.height = h; TB(b)->d.depth = 1;
+    {   // [local diagnostic] DM_NVN_SIZECALL=WxH: logs the code that sets a 2D texture to that size (the return address and up to 6
+        // callers through the frame-pointer chain, raw; subtract the "main: base" the log prints), the first 40 times
+        static int sc = -1; static unsigned sw, sh;
+        if (sc < 0) { const char *e = getenv("DM_NVN_SIZECALL"); sc = e && sscanf(e, "%ux%u", &sw, &sh) == 2; }
+        if (sc && (unsigned)w == sw && (unsigned)h == sh) {
+            static int n; if (n++ < 40) {
+                uintptr_t r[7] = {(uintptr_t)__builtin_return_address(0)}; int k = 1;
+                uintptr_t *fp = (uintptr_t *)__builtin_frame_address(0);
+                for (; k < 7 && fp && !((uintptr_t)fp & 7); k++) {
+                    vm_size_t got = 0; uintptr_t pair[2];
+                    if (vm_read_overwrite(mach_task_self(), (vm_address_t)fp, sizeof pair, (vm_address_t)pair, &got) != KERN_SUCCESS || got != sizeof pair) break;
+                    if (k > 1) r[k - 1] = pair[1];
+                    if (pair[0] <= (uintptr_t)fp) { k++; break; }
+                    fp = (uintptr_t *)pair[0];
+                }
+                LOG("[nvn] SIZECALL %ux%u builder=%p from %#lx %#lx %#lx %#lx %#lx %#lx %#lx", w, h, (void *)b,
+                    (unsigned long)r[0], (unsigned long)r[1], (unsigned long)r[2], (unsigned long)r[3], (unsigned long)r[4], (unsigned long)r[5], (unsigned long)r[6]);
+            }
+        }
+    }
+}
 NVN(nvnTextureBuilderSetSize3D, void, NVNtextureBuilder *b, int w, int h, int d) { TB(b)->d.width = w; TB(b)->d.height = h; TB(b)->d.depth = d; }
 NVN(nvnTextureBuilderSetSwizzle, void, NVNtextureBuilder *b, NVNtextureSwizzle r, NVNtextureSwizzle g, NVNtextureSwizzle bl, NVNtextureSwizzle a) {
     tex_builder_t *o = (tex_builder_t *)b; o->set_swz = 1; o->swz = (uint16_t)((r & 7) | (g & 7) << 3 | (bl & 7) << 6 | (a & 7) << 9);
