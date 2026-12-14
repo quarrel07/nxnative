@@ -194,14 +194,13 @@ struct GameDetailView: View {
                         .foregroundStyle(game.isSwitch2 ? .red : .secondary)
                 }
 
-                HStack(spacing: 10) {
+                // Wraps between items (each keeps its own "·") rather than squeezing every item into a narrow column.
+                FlowLayout(spacing: 10) {
                     Text("v\(game.version)")
-                    Text("·")
-                    Text(game.titleID).textSelection(.enabled)
+                    Text("· \(game.titleID)").textSelection(.enabled)
                     if let buildID = game.buildID {
-                        Text("·")
                         HStack(spacing: 4) {
-                            Text("build \(buildID)").textSelection(.enabled)
+                            Text("· build \(buildID)").textSelection(.enabled)
                             Button {
                                 copyBuildID(buildID)
                             } label: {
@@ -212,12 +211,10 @@ struct GameDetailView: View {
                         }
                     }
                     if let chain = game.chain {
-                        Text("·")
-                        Text("chain \(chain)")
+                        Text("· chain \(chain)")
                     }
                     if let commit = game.commit {
-                        Text("·")
-                        Text(commit)
+                        Text("· \(commit)")
                     }
                 }
                 .font(.caption.monospaced())
@@ -323,6 +320,7 @@ struct GameDetailView: View {
                 Button("Done", action: onBack)
                     .keyboardShortcut(.cancelAction)
             }
+            .fixedSize()   // the buttons keep their full labels; the title and details beside them wrap instead
         }
         .padding(18)
     }
@@ -989,15 +987,20 @@ struct GameDetailView: View {
                     }
                 }
                 if game.supportsPrewarmUpload {
-                    Toggle(isOn: Binding(get: { prewarmUpload }, set: { prewarmUpload = $0; game.preferences.prewarmUpload = $0 })) {
+                    // Laid out like the Update row above and the settings rows: text on the left, the switch at the trailing edge.
+                    HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Contribute prewarm lists automatically")
                             Text("Downloads the latest GitHub prewarm list and sends only added pso_user.tsv rows, the game title ID, and version to the nxnative inbox.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        Spacer()
+                        Toggle("Contribute prewarm lists automatically", isOn: Binding(get: { prewarmUpload }, set: { prewarmUpload = $0; game.preferences.prewarmUpload = $0 }))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
                     }
-                    .toggleStyle(.switch)
                 }
             }
             .padding(6)
