@@ -6,16 +6,33 @@
 # (main+0x132970 / +0x132980 and their twins main+0x1329b0 / +0x1329c0; every other reader goes through these). Their callers size the swap chain's textures
 # (main+0x1590a0), the window crop (main+0x1c7e7c, +0x1cc484; the game's own dynamic resolution float at main+0x1a1e75c multiplies them) and the render targets. The game
 # already handles a screen above 1600x900: its HUD code compares the width with 1601 and the height with 901 and scales by width / 1600 and height / 900 (main+0x11fa1cc).
-# Each getter keeps reading the game's word and then scales it: the getter's ret becomes a branch to a stub that multiplies w0 by the host's scale.
+# The game's UI also reads these getters (its canvas size, main+0x11b34c4; pixel to screen conversions, main+0xe8f81c, +0xe968e4, +0x11e1440, +0x11e1e2c;
+# the HUD's large-screen scaling, main+0x11fa1cc): with the scaled size every UI element kept its pixel size on a 2.4x larger canvas (tiny UI). So, as in
+# Metroid Prime Remastered, only the renderer's calls are scaled: the 90 bl to the getters' thunks below main+0x230000 (the graphics engine: swap chain,
+# crop, render targets, passes, and two texel-size helpers) call scaled getters instead; the UI's 14 calls keep the game's 1600x900, and the UI is drawn
+# into the larger targets at its own layout.
 # Each side is rounded to a multiple of 4. A scale of 1.0 or less, or none written, keeps the game's own sizes (the stubs then return exactly what the game's getters did).
 # Up to 3.0 (4800x2700); 2.4 = 3840x2160, 1.6 = 2560x1440.
 from nso_asm import ADRP, B, BL, LDRX, ADDR
 
 BUILD = '646761f643afebb379edd5e6a5151af2'   # 2.1.0 (v327680) main
 
-# The four getters: adrp x8, ...; ldr x8, [x8, #GOT]; ldr w0, [x8]; ret
-GETTERS = [(0x132970, 'b000dc88f946dd08b9400100d65f03c0', 'width'), (0x132980, 'b000dc88f946e108b9400100d65f03c0', 'height'),
-           (0x1329b0, 'b000dc88f946dd08b9400100d65f03c0', 'width'), (0x1329c0, 'b000dc88f946e108b9400100d65f03c0', 'height')]
+THUNK_W, THUNK_H = 0x132f80, 0x132f90   # b to the width / height getter (main+0x132970 / +0x132980)
+TWIN_W, TWIN_H = 0x132fc0, 0x132fd0     # b to their twins (main+0x1329b0 / +0x1329c0), which read the same words
+GOT_W, GOT_H = 0x1cc3db8, 0x1cc3dc0     # the words that hold the addresses of the width and height
+# The renderer's calls (bl to a thunk), all below main+0x230000; the UI's calls are at main+0xe8f81c and above
+CALLS_W = [0x768d0, 0x150cc0, 0x1590a0, 0x1590ec, 0x159190, 0x1592a0, 0x1592c8, 0x1c7e7c, 0x1c9584, 0x1c958c, 0x1c95ac, 0x1c95b4, 0x1c95c0, 0x1c95c8,
+           0x1c9608, 0x1ca5c4, 0x1ca5e4, 0x1cc484, 0x1cca50, 0x1d55a4, 0x1d710c, 0x1d8364, 0x1d8618, 0x1d87c4, 0x1d8a24, 0x1d8aa4, 0x1d8af4, 0x1d8ed0,
+           0x1d9924, 0x1dbf38, 0x1dc17c, 0x1dcbdc, 0x1dedf8, 0x1e03e0, 0x1e84dc, 0x1e8510, 0x1fc0e4, 0x1fc9f0, 0x1ffcbc, 0x1ffd14, 0x1ffd1c, 0x1ffd2c,
+           0x1ffda4, 0x1ffdc0, 0x1ffdc8, 0x21960c, 0x219758]
+CALLS_H = [0x76900, 0x150cc8, 0x1590a8, 0x1590f4, 0x159198, 0x1592b4, 0x1592d0, 0x1c7e90, 0x1c9588, 0x1c959c, 0x1c95dc, 0x1c95e4, 0x1c95f0, 0x1c95f8,
+           0x1c9620, 0x1cc49c, 0x1cca58, 0x1d55ac, 0x1d711c, 0x1d836c, 0x1d8630, 0x1d87cc, 0x1d8a2c, 0x1d8ab0, 0x1d8afc, 0x1d8ed8, 0x1d9934, 0x1dbf4c,
+           0x1dc184, 0x1dcbe4, 0x1dee08, 0x1e03e8, 0x1e84f0, 0x1e8518, 0x1fc0ec, 0x1fc9f8, 0x1ffccc, 0x1ffd34, 0x1ffd80, 0x1ffd90, 0x1ffde4, 0x219624,
+           0x219794]
+# The calls above that go through the twins' thunks
+TWIN_CALLS = {0x768d0, 0x150cc0, 0x1592a0, 0x1c9584, 0x1c95ac, 0x1c95c0, 0x1c9608, 0x1ca5c4, 0x1ca5e4, 0x1cca50, 0x1d710c, 0x1dbf38, 0x1e8510, 0x1ffcbc,
+              0x1ffd14, 0x1ffda4, 0x1ffdc0, 0x1ffdc8,
+              0x76900, 0x150cc8, 0x1592b4, 0x1c9588, 0x1c95dc, 0x1c95f0, 0x1c9620, 0x1cca58, 0x1d711c, 0x1dbf4c, 0x1ffd80, 0x1ffd90, 0x1ffde4}
 
 
 def _le(hexwords): return ''.join(bytes.fromhex(hexwords[i:i + 8])[::-1].hex() for i in range(0, len(hexwords), 8))
@@ -24,23 +41,30 @@ def _le(hexwords): return ''.join(bytes.fromhex(hexwords[i:i + 8])[::-1].hex() f
 def render_size(ctx):
     here, emit = ctx.here, ctx.emit
 
-    s = here()   # w0 = round(w0 * scale / 4) * 4 when the host's scale is above 1.0; writes x17, s16, s17
-    emit(ADRP(17, s, ctx.state))
-    for w in (0xbd401230,   # ldr s16,[x17,#0x10]   the host's render scale
-              0x1e2e1011,   # fmov s17,#1.0
-              0x1e312200,   # fcmp s16,s17
-              0x540000ed,   # b.le +7               1.0 or less, none written or NaN: the game's own
-              0x1e230011,   # ucvtf s17,w0
-              0x1e300a31,   # fmul s17,s17,s16
-              0x1e2a1010,   # fmov s16,#0.25
-              0x1e300a31,   # fmul s17,s17,s16
-              0x1e200220,   # fcvtns w0,s17
-              0x531e7400,   # lsl w0,w0,#2
-              0xd65f03c0):  # ret
-        emit(w)
-    for at, words, which in GETTERS:
-        ctx.site(at, _le(words))
-        ctx.put(at + 12, [B(at + 12, s)], f'[local render scale] screen {which} getter returns the game\'s {which} x the host\'s render scale')
+    def getter(got):   # w0 = the game's word x the host's scale, rounded to a multiple of 4 (1.0 or less: the game's); writes x8, x17, s16, s17
+        s = here()
+        emit(ADRP(8, here(), got)); emit(LDRX(8, 8, (got & 0xfff) // 8)); emit(0xb9400100)   # ldr x8,[x8,#got]; ldr w0,[x8]
+        emit(ADRP(17, here(), ctx.state))
+        for w in (0xbd401230,   # ldr s16,[x17,#0x10]   the host's render scale
+                  0x1e2e1011,   # fmov s17,#1.0
+                  0x1e312200,   # fcmp s16,s17
+                  0x540000ed,   # b.le +7               1.0 or less, none written or NaN: the game's own
+                  0x1e230011,   # ucvtf s17,w0
+                  0x1e300a31,   # fmul s17,s17,s16
+                  0x1e2a1010,   # fmov s16,#0.25
+                  0x1e300a31,   # fmul s17,s17,s16
+                  0x1e200220,   # fcvtns w0,s17
+                  0x531e7400,   # lsl w0,w0,#2
+                  0xd65f03c0):  # ret
+            emit(w)
+        return s
+
+    fw, fh = getter(GOT_W), getter(GOT_H)
+    for calls, thunk, twin, f, which in ((CALLS_W, THUNK_W, TWIN_W, fw, 'width'), (CALLS_H, THUNK_H, TWIN_H, fh, 'height')):
+        for at in calls:
+            to = twin if at in TWIN_CALLS else thunk
+            ctx.site(at, _le(f'{BL(at, to):08x}'))
+            ctx.put(at, [BL(at, f)], f'[local render scale] renderer\'s screen {which} -> the game\'s {which} x the host\'s render scale')
 
     # The render targets' memory pool: the game allocates one fixed pool of 0xd001000 bytes (208 MB, main+0x153530; flags 0xa1) and places its render targets in it
     # itself. Sized for 1600x900, it holds six 3840x2160 targets; the seventh gets no memory (the game's placement returns offset 0: a texture at 0x200, then a black
@@ -92,5 +116,5 @@ FRAME_STEP = {BUILD: render_size}
 # How general each patch is and could be (dm/tools/docs_patches.py "Binding"): see the comment at the top
 BINDING = [
     {'what': 'render size by the host render scale', 'now': 'build', 'goal': 'build', 'purpose': 'local experiment',
-     'why': 'the four screen-size getters of this build; a local experiment, kept to the build it was checked on'},
+     'why': "the renderer's 90 screen-size calls and the render-target pool of this build; a local experiment, kept to the build it was checked on"},
 ]
