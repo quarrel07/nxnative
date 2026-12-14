@@ -136,7 +136,41 @@ def render_size(ctx):
          lambda: (emit(0xd280b008), emit(0xf2c06308), above_one(25, lambda: packed(8))))   # mov x8,#1408; movk x8,#792,lsl #32
     put(0xab50, [0xd503201f], '[local render scale] the stub makes the first docked 3D size: nop')
 
-    ctx.render_scale = 3   # the largest scale the stubs take (5760x3240)
+    # The light tiles. The game culls its lights in 64-pixel screen tiles (the compute pass at main+0x1005dc4 dispatches one group a tile) and sizes
+    # the per-tile lists once, for the most tiles: main+0xfdabbc works out ceil(1920.0 / tile) x ceil(1080.0 / tile) (the floats at main+0x16afc20 and
+    # main+0x16afa98; 64-pixel tiles: 30 x 17 = 510, buffers of 2040 and 32640 bytes). A 3D size above 1920x1080 needs more tiles than that: the pass
+    # writes past the lists into the constant buffers beside them (the camera's turned to small integers) and the 3D comes out black. Above a scale
+    # of 1.0 both floats are multiplied by the host's render scale as the game loads them (2.0: 60 x 34 = 2040 tiles, 8160 and 130560 bytes).
+    # ldr s1 at main+0xfdabc0 and main+0xfdabd4 branch to the stubs, which run it, scale s1 and come back.
+    for at in (0xfdabc0, 0xfdabd4):
+        word = {0xfdabc0: 0xbd4c2101, 0xfdabd4: 0xbd4a9921}[at]   # ldr s1,[x8,#0xc20]; ldr s1,[x9,#0xa98]
+        site(at, _le([word])); s = here(); emit(word); above_one(1, lambda: emit(0x1e300821)); emit(B(here(), at + 4))   # fmul s1,s1,s16
+        put(at, [B(at, s)], '[local render scale] light tiles: the most (1920.0 or 1080.0) x the host\'s render scale')
+
+    # The render targets' memory pool. The game makes one pool of 0x1a800000 bytes (424 MB, flags 0xa1; main+0xaa9c in the graphics setup at
+    # main+0xaa40) and places its render targets in it itself. Sized for 1920x1080: with the docked size scaled, the targets overlap (on the title the
+    # bloom passes sample their own targets: the "Press L+R" logo comes out see-through and the copyright line is lost). The pool grows with the square
+    # of the scale, rounded up to 4 KB; the graphics heap it is carved from (0x2ed80000, 750 MB, set at main+0xaa6c and again where the heap is built,
+    # main+0xfedb20) grows by the same amount (2.0: a 1.24 GB pool in a 1.97 GB heap). At 1.0 or less both keep the game's sizes.
+    def pool(d):   # wD = 0x1a800000, x scale squared rounded up to 4 KB above 1.0 (writes x17, s16, s17 and the flags)
+        emit(0x52a35000 | d)                              # mov wD,#0x1a800000
+        emit(ADRP(17, here(), ctx.state))
+        for w in (0xbd401230, 0x1e2e1011, 0x1e312200,     # ldr s16,[x17,#0x10]; fmov s17,#1.0; fcmp s16,s17
+                  0x5400010d,                             # b.le past the 7 words below
+                  0x1e230011 | d << 5,                    # ucvtf s17,wD
+                  0x1e300a31, 0x1e300a31,                 # fmul s17,s17,s16 (twice)
+                  0x1e210220 | d,                         # fcvtnu wD,s17
+                  0x113ffc00 | d << 5 | d,                # add wD,wD,#0xfff
+                  0x530c7c00 | d << 5 | d,                # lsr wD,wD,#12
+                  0x53144c00 | d << 5 | d):               # lsl wD,wD,#12
+            emit(w)
+    for at, d in ((0xaa6c, 1), (0xfedb20, 2)):   # mov wD,#0x2ed80000 -> the pool's size + 0x14580000 (the rest of the game's heap)
+        site(at, _le([0x52a5db00 | d])); s = here(); pool(d); emit(0x52a28b10); emit(0x0b100000 | d << 5 | d); emit(B(here(), at + 4))   # mov w16,#0x14580000; add wD,wD,w16
+        put(at, [B(at, s)], '[local render scale] graphics heap (750 MB) grown by the render-target pool\'s growth')
+    site(0xaa9c, _le([0x52a3500a])); s = here(); pool(10); emit(B(here(), 0xaaa0))
+    put(0xaa9c, [B(0xaa9c, s)], '[local render scale] render-target pool (424 MB) x the square of the host\'s render scale')
+
+    ctx.render_scale = 2   # the largest scale the stubs take (3840x2160): above it the graphics heap's size no longer fits the game's 32-bit register
 
 
 FRAME_STEP = {'909e904af78ac1b8deefe97ab2ccdb51': render_size}
