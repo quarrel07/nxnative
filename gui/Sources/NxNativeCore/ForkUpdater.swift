@@ -37,7 +37,7 @@ public enum ForkUpdater {
         let compare = URL(string: "https://github.com/quarrel07/nxnative/compare/fork-release...seedds:nxnative:main")!
         return AppReleaseInfo(tagName: "fork-release", version: parts.joined(separator: " and ") + " to bring in",
                               buildNumber: 0, assetName: "NxNative.app (built from \(fork.checkout.lastPathComponent))",
-                              downloadURL: compare, htmlURL: compare, notes: notes.joined(separator: "\n") + (upstream.isEmpty ? "" : "\nupstream main \(upstream)"))
+                              downloadURL: compare, htmlURL: compare, notes: (behind > 0 && !upstream.isEmpty ? notes + ["upstream main \(upstream)"] : notes).joined(separator: "\n"))
     }
 
     /// Rebases, builds and stages the new app beside `targetAppURL` (same volume, for the swap helper's atomic rename).
