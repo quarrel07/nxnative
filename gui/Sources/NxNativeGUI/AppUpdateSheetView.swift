@@ -6,6 +6,9 @@ struct AppUpdateSheetView: View {
     @Bindable var state: AppState
     let onClose: () -> Void
 
+    /// Built from our fork (quarrel07/nxnative): updates come from the checkout, not seedds' releases.
+    private var isFork: Bool { ForkUpdater.fork() != nil }
+
     private var canReplaceInPlace: Bool {
         AppUpdater.canReplaceInPlace(appURL: Bundle.main.bundleURL).ok
     }
@@ -42,14 +45,14 @@ struct AppUpdateSheetView: View {
     private var content: some View {
         switch state.updateStatus {
         case .idle:
-            Text("Check GitHub Releases for the latest version of NxNative.app.")
+            Text(isFork ? "Check upstream nxnative for changes to bring into our fork." : "Check GitHub Releases for the latest version of NxNative.app.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
         case .checking:
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text("Checking GitHub Releases for a newer NxNative.app…")
+                Text(isFork ? "Checking upstream nxnative for new commits…" : "Checking GitHub Releases for a newer NxNative.app…")
                     .font(.subheadline)
             }
 
@@ -73,10 +76,22 @@ struct AppUpdateSheetView: View {
                     }
                 }
 
-                Text("Updating NxNative.app also brings in the latest built-in nxnative build files so Rebuild Outdated can refresh your games.")
+                Text(isFork
+                     ? "Updating rebases our patches (fork-release) onto upstream and builds NxNative.app from the result. If upstream changed the same code, nothing is changed and the update stops."
+                     : "Updating NxNative.app also brings in the latest built-in nxnative build files so Rebuild Outdated can refresh your games.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                if isFork, !release.notes.isEmpty {
+                    ScrollView {
+                        Text(release.notes)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 160)
+                }
 
                 if !canReplaceInPlace {
                     Text("This copy cannot be replaced in place (for example, it is running outside a writable Applications folder). Downloading will open the verified DMG so you can drag NxNative.app into Applications.")
@@ -149,7 +164,7 @@ struct AppUpdateSheetView: View {
     private var footer: some View {
         HStack {
             if let release = state.updateStatus.availableRelease {
-                Button("Release Notes") {
+                Button(isFork ? "Compare on GitHub" : "Release Notes") {
                     NSWorkspace.shared.open(release.htmlURL)
                 }
             }

@@ -1,0 +1,119 @@
+import Foundation
+
+/// Fork updater (quarrel07/nxnative). An app built from our checkout carries `NxForkCheckout` (the checkout's path) and
+/// `NxForkCommit` (the commit it was built from) in its Info.plist. Such an app never downloads seedds' release: "Check for
+/// Updates" asks the checkout how far fork-release is behind upstream, and "Update & Relaunch" rebases fork-release onto
+/// upstream, builds NxNative.app from it and swaps that in (gui/fork_update.sh does the git and build work).
+public enum ForkUpdater {
+    public struct Fork: Equatable, Sendable {
+        public let checkout: URL
+        public let builtCommit: String
+    }
+
+    /// The fork this app was built from, or nil for an app built elsewhere (which keeps the stock updater).
+    public static func fork(bundle: Bundle = .main) -> Fork? {
+        guard let path = bundle.object(forInfoDictionaryKey: "NxForkCheckout") as? String, !path.isEmpty else { return nil }
+        let url = URL(fileURLWithPath: path, isDirectory: true)
+        guard FileManager.default.isExecutableFile(atPath: url.appendingPathComponent("gui/fork_update.sh").path) else { return nil }
+        return Fork(checkout: url, builtCommit: (bundle.object(forInfoDictionaryKey: "NxForkCommit") as? String) ?? "")
+    }
+
+    /// nil when the app is current: no upstream commits to bring in and no newer commits of ours to build.
+    public static func check(_ fork: Fork) async throws -> AppReleaseInfo? {
+        let (status, out, err) = try await run(fork, ["check", fork.checkout.path, fork.builtCommit], onLine: nil)
+        guard status == 0 else { throw AppUpdateError.networkFailure(err.isEmpty ? "fork_update.sh check exited with \(status)." : err) }
+        var behind = 0, local = 0, upstream = "", notes: [String] = []
+        for line in out.split(separator: "\n").map(String.init) {
+            if line.hasPrefix("BEHIND ") { behind = Int(line.dropFirst(7)) ?? 0 }
+            else if line.hasPrefix("LOCAL ") { local = Int(line.dropFirst(6)) ?? 0 }
+            else if line.hasPrefix("UPSTREAM ") { upstream = String(line.dropFirst(9)) }
+            else if line.hasPrefix("NOTE ") { notes.append("• " + line.dropFirst(5)) }
+        }
+        guard behind > 0 || local > 0 else { return nil }
+        var parts: [String] = []
+        if behind > 0 { parts.append("\(behind) upstream commit\(behind == 1 ? "" : "s")") }
+        if local > 0 { parts.append("\(local) new fork commit\(local == 1 ? "" : "s")") }
+        let compare = URL(string: "https://github.com/quarrel07/nxnative/compare/fork-release...seedds:nxnative:main")!
+        return AppReleaseInfo(tagName: "fork-release", version: "fork-release + " + parts.joined(separator: ", "),
+                              buildNumber: 0, assetName: "NxNative.app (built from \(fork.checkout.lastPathComponent))",
+                              downloadURL: compare, htmlURL: compare, notes: notes.joined(separator: "\n") + (upstream.isEmpty ? "" : "\nupstream main \(upstream)"))
+    }
+
+    /// Rebases, builds and stages the new app beside `targetAppURL` (same volume, for the swap helper's atomic rename).
+    /// `stage` gets each step's description. Throws with the script's own message when it stops (dirty checkout, conflict, failed build).
+    public static func buildAndStage(_ fork: Fork, targetAppURL: URL, stage: @escaping @Sendable (String) -> Void) async throws -> URL {
+        let (status, out, err) = try await run(fork, ["update", fork.checkout.path], onLine: { line in
+            if line.hasPrefix("STAGE ") { stage(String(line.dropFirst(6))) }
+        })
+        guard status == 0, let appLine = out.split(separator: "\n").last(where: { $0.hasPrefix("APP ") }) else {
+            throw AppUpdateError.stageFailed(err.isEmpty ? "fork_update.sh update exited with \(status)." : err)
+        }
+        let built = URL(fileURLWithPath: String(appLine.dropFirst(4)), isDirectory: true)
+        try AppUpdater.validateAppBundle(at: built)
+        stage("Staging NxNative.app…")
+        let staged = targetAppURL.standardizedFileURL.deletingLastPathComponent().appendingPathComponent(".NxNative-update-\(UUID().uuidString).app")
+        let copy = Process()
+        copy.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        copy.arguments = [built.path, staged.path]
+        try copy.run(); copy.waitUntilExit()
+        guard copy.terminationStatus == 0 else {
+            try? FileManager.default.removeItem(at: staged)
+            throw AppUpdateError.stageFailed("ditto exited with code \(copy.terminationStatus).")
+        }
+        try AppUpdater.validateAppBundle(at: staged)
+        return staged
+    }
+
+    /// Runs gui/fork_update.sh in its own process group and ends the whole group when the task is cancelled.
+    private static func run(_ fork: Fork, _ args: [String], onLine: (@Sendable (String) -> Void)?) async throws -> (Int32, String, String) {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/bash")
+        // setsid gives the script (and the swift build, git it starts) a process group of their own to end together.
+        proc.arguments = ["-c", "exec /usr/bin/perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV' -- \"$@\"", "--",
+                          fork.checkout.appendingPathComponent("gui/fork_update.sh").path] + args
+        proc.currentDirectoryURL = fork.checkout
+        proc.standardInput = FileHandle.nullDevice
+        let outPipe = Pipe(), errPipe = Pipe()
+        proc.standardOutput = outPipe; proc.standardError = errPipe
+
+        final class Buffer: @unchecked Sendable {
+            let lock = NSLock(); var out = Data(); var err = Data(); var pending = Data()
+        }
+        let buf = Buffer()
+        outPipe.fileHandleForReading.readabilityHandler = { h in
+            let d = h.availableData
+            guard !d.isEmpty else { return }
+            buf.lock.lock(); buf.out.append(d); buf.pending.append(d)
+            var lines: [String] = []
+            while let nl = buf.pending.firstIndex(of: 0x0a) {
+                lines.append(String(decoding: buf.pending[buf.pending.startIndex..<nl], as: UTF8.self))
+                buf.pending.removeSubrange(buf.pending.startIndex...nl)
+            }
+            buf.lock.unlock()
+            lines.forEach { onLine?($0) }
+        }
+        errPipe.fileHandleForReading.readabilityHandler = { h in
+            let d = h.availableData
+            guard !d.isEmpty else { return }
+            buf.lock.lock(); buf.err.append(d); buf.lock.unlock()
+        }
+        let status: Int32 = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Int32, Error>) in
+                proc.terminationHandler = { p in cont.resume(returning: p.terminationStatus) }
+                do { try proc.run() } catch { cont.resume(throwing: error) }
+            }
+        } onCancel: {
+            if proc.isRunning { kill(-proc.processIdentifier, SIGTERM) }
+        }
+        // Drain what is left in the pipes after exit.
+        outPipe.fileHandleForReading.readabilityHandler = nil
+        errPipe.fileHandleForReading.readabilityHandler = nil
+        let restOut = outPipe.fileHandleForReading.readDataToEndOfFile(), restErr = errPipe.fileHandleForReading.readDataToEndOfFile()
+        let (out, err) = buf.lock.withLock { () -> (String, String) in
+            buf.out.append(restOut); buf.err.append(restErr)
+            return (String(decoding: buf.out, as: UTF8.self), String(decoding: buf.err, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        try Task.checkCancellation()
+        return (status, out, err)
+    }
+}

@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Fork updater (quarrel07/nxnative): NxNative.app's "Check for Updates" and "Update & Relaunch" run this instead of
+# downloading seedds' release, so an update keeps our patches on fork-release.
+#
+#   fork_update.sh check  <checkout> <built commit>   prints "BEHIND <n>", "LOCAL <n>", "UPSTREAM <sha>" and up to 30 "NOTE <subject>" lines
+#   fork_update.sh update <checkout>                  rebases fork-release onto upstream/main, builds gui/dist/NxNative.app, prints "APP <path>"
+#
+# BEHIND: upstream commits not yet in fork-release. LOCAL: commits in fork-release that the running app was not built from.
+# A rebase that stops on a conflict is undone (git rebase --abort), so the checkout is left exactly as it was; exit status 3.
+set -euo pipefail
+ulimit -t 3600       # CPU seconds per process (swift build, git)
+ulimit -f 4194304    # 4 GB per file (bash counts 1 KB blocks)
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+mode="${1:?mode}"; repo="${2:?checkout}"
+cd "$repo"
+branch="fork-release"
+
+fetch() { git fetch --quiet upstream main; }
+
+case "$mode" in
+check)
+    built="${3:-}"
+    fetch
+    echo "BEHIND $(git rev-list --count "$branch..upstream/main")"
+    if [[ -n "$built" ]] && git cat-file -e "$built^{commit}" 2>/dev/null; then
+        echo "LOCAL $(git rev-list --count "$built..$branch")"
+    else
+        echo "LOCAL 0"
+    fi
+    echo "UPSTREAM $(git rev-parse --short=12 upstream/main)"
+    git log --format='NOTE %s' -n 30 "$branch..upstream/main"
+    ;;
+update)
+    [[ "$(git symbolic-ref --short HEAD)" == "$branch" ]] || { echo "The checkout is on $(git symbolic-ref --short HEAD 2>/dev/null || echo a detached HEAD), not $branch." >&2; exit 2; }
+    [[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "The checkout has uncommitted changes. Commit or put them aside, then update again." >&2; exit 2; }
+    echo "STAGE Fetching upstream…"
+    fetch
+    if [[ "$(git rev-list --count "$branch..upstream/main")" != "0" ]]; then
+        echo "STAGE Rebasing fork-release onto upstream…"
+        if ! git rebase --quiet upstream/main >/dev/null 2>&1; then
+            files="$(git diff --name-only --diff-filter=U | tr '\n' ' ')"
+            git rebase --abort
+            echo "Upstream changes conflict with our patches in: ${files:-unknown files}. Nothing was changed; resolve the conflict in $repo and update again." >&2
+            exit 3
+        fi
+    fi
+    echo "STAGE Building NxNative.app…"
+    log="$repo/gui/dist/fork_update.log"; mkdir -p "$repo/gui/dist"
+    # --build-system native: the default Swift Build engine is stopped by the 16 GB per-file cap on this Mac (SIGXFSZ, exit 153).
+    if ! ./gui/build_app.sh --build-system native >"$log" 2>&1; then
+        echo "Building NxNative.app failed; the log is $log:" >&2; tail -5 "$log" >&2; exit 4
+    fi
+    # Backup on GitHub (best effort): main mirrors upstream, fork-release holds our patches.
+    echo "STAGE Pushing to the fork…"
+    git push --quiet origin upstream/main:refs/heads/main 2>/dev/null || true
+    git push --quiet --force-with-lease origin "$branch" 2>/dev/null || true
+    echo "APP $repo/gui/dist/NxNative.app"
+    ;;
+*) echo "unknown mode $mode" >&2; exit 64 ;;
+esac

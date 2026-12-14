@@ -1082,9 +1082,15 @@ public final class AppState {
         }
         let buildNumber = currentAppBuildNumber
         let versionLabel = currentAppVersion
+        let fork = ForkUpdater.fork()   // built from our fork: ask the checkout, never seedds' releases
         updateTask = Task { [weak self] in
             do {
-                let (latest, isNewer) = try await AppUpdater.checkLatestRelease(currentBuildNumber: buildNumber)
+                let latest: AppReleaseInfo?, isNewer: Bool
+                if let fork {
+                    latest = try await ForkUpdater.check(fork); isNewer = latest != nil
+                } else {
+                    (latest, isNewer) = try await AppUpdater.checkLatestRelease(currentBuildNumber: buildNumber)
+                }
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     guard let self else { return }
@@ -1118,6 +1124,10 @@ public final class AppState {
         }
 
         updateTask?.cancel()
+        if let fork = ForkUpdater.fork() {
+            installForkUpdate(release, fork: fork)
+            return
+        }
         updateStatus = .downloading(release: release, fraction: nil, bytesReceived: 0, totalBytes: release.sizeBytes ?? 0)
         showingUpdateSheet = true
 
@@ -1206,6 +1216,49 @@ public final class AppState {
                 await MainActor.run {
                     self?.updateStatus = .failed(error.localizedDescription)
                 }
+            }
+        }
+    }
+
+    /// Fork update: rebase fork-release onto upstream, build NxNative.app from it, then the same swap and relaunch as a release update.
+    private func installForkUpdate(_ release: AppReleaseInfo, fork: ForkUpdater.Fork) {
+        let appURL = Bundle.main.bundleURL
+        let replaceCheck = AppUpdater.canReplaceInPlace(appURL: appURL)
+        guard replaceCheck.ok else {
+            updateStatus = .failed(replaceCheck.reason ?? "This copy of NxNative.app cannot be replaced in place.")
+            showingUpdateSheet = true
+            return
+        }
+        updateStatus = .installing(release: release, stage: "Starting the update…")
+        showingUpdateSheet = true
+        updateTask = Task { [weak self] in
+            do {
+                let stagedURL = try await ForkUpdater.buildAndStage(fork, targetAppURL: appURL) { stage in
+                    Task { @MainActor in
+                        guard let self, case .installing = self.updateStatus else { return }
+                        self.updateStatus = .installing(release: release, stage: stage)
+                    }
+                }
+                await MainActor.run {
+                    guard let self else { try? FileManager.default.removeItem(at: stagedURL); return }
+                    if self.isBuildBusy || !self.runningGameIDs.isEmpty {
+                        try? FileManager.default.removeItem(at: stagedURL)
+                        self.updateStatus = .failed("A build or game started during the update. Stop it and try updating again.")
+                        return
+                    }
+                    self.updateStatus = .installing(release: release, stage: "Relaunching NxNative.app…")
+                    do {
+                        try AppUpdater.launchSwapAndRelaunchHelper(targetAppURL: appURL, stagedAppURL: stagedURL)
+                        self.terminateForRelaunch()
+                    } catch {
+                        try? FileManager.default.removeItem(at: stagedURL)
+                        self.updateStatus = .failed("Could not start update helper: \(error.localizedDescription)")
+                    }
+                }
+            } catch is CancellationError {
+                await MainActor.run { self?.updateStatus = .available(release) }
+            } catch {
+                await MainActor.run { self?.updateStatus = .failed(error.localizedDescription) }
             }
         }
     }

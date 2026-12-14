@@ -92,6 +92,12 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << EOF
 </plist>
 EOF
 
+# Fork (quarrel07/nxnative): record the checkout and the commit this app is built from, so its updater asks the checkout
+# (gui/fork_update.sh, NxNativeCore/ForkUpdater.swift) instead of downloading seedds' release over it.
+if [[ -x "$SCRIPT_DIR/fork_update.sh" ]] && FORK_COMMIT="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null)"; then
+    /usr/libexec/PlistBuddy -c "Add :NxForkCheckout string $REPO_ROOT" -c "Add :NxForkCommit string $FORK_COMMIT" "$APP_BUNDLE/Contents/Info.plist"
+fi
+
 # Ad-hoc sign so macOS Gatekeeper / launch services accept the bundle locally.
 codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
 touch "$APP_BUNDLE"
