@@ -151,7 +151,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 | [The Legend of Heroes: Trails from Zero](#the-legend-of-heroes-trails-from-zero) | 0 | 0 | 0 | 1 | 0 | `game` → `engine` | `structural` |
 | [The Legend of Heroes: Trails into Reverie](#the-legend-of-heroes-trails-into-reverie) | 0 | 0 | 0 | 1 | 0 | `game` | `fingerprint` (2 variants) |
 | [The Legend of Zelda: Breath of the Wild](#the-legend-of-zelda-breath-of-the-wild) | 0 | 0 | 64 | 0 | 0 | `game` ×2, `build` → `game` | `structural`, `fingerprint + find` (16 fns), `fixed` |
-| [The Legend of Zelda: Link's Awakening](#the-legend-of-zelda-links-awakening) | 0 | 0 | 20 | 1 | 0 | `game`, `build` | `structural`, `fixed` |
+| [The Legend of Zelda: Link's Awakening](#the-legend-of-zelda-links-awakening) | 0 | 0 | 21 | 1 | 0 | `game`, `build` | `structural`, `fixed` |
 | [The Legend of Zelda: Ocarina of Time](#the-legend-of-zelda-ocarina-of-time) | 0 | 0 | 4 | 3 | 0 | `game` ×7 | `structural`, `fingerprint + find` (31 fns) |
 | [The Legend of Zelda: Tears of the Kingdom](#the-legend-of-zelda-tears-of-the-kingdom) | 0 | 0 | 18 | 0 | 0 | `game` ×2 | `fingerprint + find` (6 fns) |
 | [The Legend of Zelda: Tears of the Kingdom – Nintendo Switch 2 Edition](#the-legend-of-zelda-tears-of-the-kingdom--nintendo-switch-2-edition) | 0 | 0 | 6 | 0 | 0 | `game` | `structural` |
@@ -1171,13 +1171,14 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 - **`game`**, race, at goal, checked: 1.0.0 (main+0x10ccfa0) and 1.1.0 (main+0x10cd070) structural match and rewrite parity offline; completion task race and release vtable in 1.1.0: PhysX completion task release. A lifetime race in the game's own completion task (its release slot serves this one vtable)
 - **`build`**, rendering, at goal, judgement: render size by the host render scale. Six 1920x1080 constants of this build; a local experiment, kept to the build it was checked on
 
-- **1.1.0 `main`** `909e904a…` ([patches.py:200](../../dm/games/01006BB00C6F0000/patches.py#L200))
-  <details><summary>20 frame-step sites</summary>
+- **1.1.0 `main`** `909e904a…` ([patches.py:210](../../dm/games/01006BB00C6F0000/patches.py#L210))
+  <details><summary>21 frame-step sites</summary>
 
   - frame step `+0xaa6c`: [local render scale] graphics heap (750 MB) grown by the render-target pool's growth
   - frame step `+0xaa9c`: [local render scale] render-target pool (424 MB) x the square of the host's render scale
   - frame step `+0xab44`: [local render scale] first docked 3D size (1408x792) -> the scaled output size
   - frame step `+0xab50`: [local render scale] the stub makes the first docked 3D size: nop
+  - frame step `+0x17834`: [local frame pacing] no 30 fps hold after a long frame: present interval 1 (the game keeps its frame step)
   - frame step `+0x913a10`: [local render scale] full-screen texture size x the host's render scale
   - frame step `+0x913a68`: [local render scale] full-screen texture size x the host's render scale
   - frame step `+0x913ab0`: [local render scale] full-screen texture size x the host's render scale

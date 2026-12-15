@@ -194,6 +194,16 @@ def render_size(ctx):
     site(0x101d8cc, _le([0xb9801a81]))   # ldrsw x1,[x20,#0x18]
     put(0x101d8cc, [0xf9400e81], '[local render scale] render-target pool size read whole (ldr x1), not as a signed 32-bit number')
 
+    # The frame pacer. Every frame main+0xca44 sets the game's frame step (+0x4e0/+0x4e1 of its frame object) to the vsyncs the last frame took,
+    # minus one only once that frame's CPU time is under 13.33 ms and its GPU time under 14.17 ms (main+0xcecc, main+0xcefc), clamped between the
+    # scene's floor (+0x4e2, main+0x858250) and a ceiling (+0x4e3, 1 in play, main+0x85820c). The game advances by that step, so it keeps real time
+    # when frames are late, and main+0x17830 also makes it the present interval (step + 1): one long frame (a 33 ms hitch) holds every frame for
+    # two vsyncs, 30 fps, until both times are back under budget (20 switches in 105 s of Andy's play at 2.0). Behavior here: the game keeps its
+    # step (game speed as before: a 0.5 s walk under a load of 27 fps covers the same ground), and frames are presented as soon as they are ready
+    # (present interval 1): no 30 fps hold. add w9,w9,#1 at main+0x17834 becomes mov w9,#1.
+    site(0x17834, _le([0x11000529]))
+    put(0x17834, [0x52800029], '[local frame pacing] no 30 fps hold after a long frame: present interval 1 (the game keeps its frame step)')
+
     ctx.render_scale = 3.1   # the largest scale the stubs take (5952x3348): from 3.11 on the render-target pool's size no longer fits the game's 32 bits
 
 
