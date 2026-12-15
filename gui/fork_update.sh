@@ -7,6 +7,7 @@
 #
 # BEHIND: upstream commits not yet in fork-release. LOCAL: commits in fork-release that the running app was not built from.
 # A rebase that stops on a conflict is undone (git rebase --abort), so the checkout is left exactly as it was; exit status 3.
+# A conflict only in the generated docs/agents/game-patches.md is resolved by writing the page again.
 set -euo pipefail
 ulimit -t 3600       # CPU seconds per process (swift build, git)
 ulimit -f 4194304    # 4 GB per file (bash counts 1 KB blocks); the native build system below runs under it
@@ -43,7 +44,18 @@ update)
         # commit with HEAD by content, which needs git to still have it (unreferenced commits are pruned after a while).
         old="$(git rev-parse "$branch")"
         git update-ref "refs/nxnative/built/$old" "$old"
-        if ! git rebase --quiet upstream/main >/dev/null 2>&1; then
+        # docs/agents/game-patches.md is generated from the patches (dm/tools/docs_patches.py), so both sides adding patches
+        # conflicts there at every step: a step whose only conflict is that page writes it again and goes on.
+        gen="docs/agents/game-patches.md"
+        py="$(command -v /opt/homebrew/bin/python3 || command -v /usr/local/bin/python3 || echo python3)"   # it needs Python 3.10 or later; macOS's own is 3.9
+        stopped=0
+        git rebase --quiet upstream/main >/dev/null 2>&1 || stopped=1
+        while (( stopped )) && [[ "$(git diff --name-only --diff-filter=U)" == "$gen" ]] \
+              && "$py" dm/tools/docs_patches.py >/dev/null 2>&1 && git add "$gen"; do
+            stopped=0
+            GIT_EDITOR=true git rebase --continue >/dev/null 2>&1 || stopped=1
+        done
+        if (( stopped )); then
             files="$(git diff --name-only --diff-filter=U | tr '\n' ' ')"
             git rebase --abort
             echo "Upstream changes conflict with our patches in: ${files:-unknown files}. Nothing was changed; resolve the conflict in $repo and update again." >&2
