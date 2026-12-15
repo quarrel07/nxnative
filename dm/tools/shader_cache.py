@@ -460,6 +460,21 @@ class Store(_Files):
         self._run('PRAGMA incremental_vacuum')
         return len(gone), sum(size.get(d, 0) for d in gone)
 
+    def prune_libraries(self, target, keep, since):
+        """Remove the metallib/<target>/ Metal compiles whose bytes are not in keep (blake2b-16 digests of the libraries the build uses) and written before since, and the bytes nothing names
+        any more, giving their pages back. A Metal compiler update (an Xcode update) compiles every shader again under new names and leaves the old compiler's compiles, which only that
+        compiler would look up: 2.8 GB of Tears of the Kingdom's 6.8 GB file after Xcode 27.3. Returns (compiles removed, bytes given back)"""
+        p, col = f'metallib/{target}/', 'payload' if self.v2 else 'data'
+        rows = self._run('SELECT e.name, e.mtime, b.hash FROM entry e JOIN blob b ON b.id=e.blob WHERE e.name>=? AND e.name<?', p, p + '\U0010ffff')
+        gone = [(name,) for name, when, h in rows if name.endswith('.metallib') and bytes(h) not in keep and when < since]
+        if not gone: return 0, 0
+        with self.lock, self.batch():
+            self.db.executemany('DELETE FROM entry WHERE name=?', gone)
+            size = self.db.execute(f'SELECT coalesce(sum(length({col})), 0) FROM blob WHERE id NOT IN (SELECT blob FROM entry)').fetchone()[0]
+            self.db.execute('DELETE FROM blob WHERE id NOT IN (SELECT blob FROM entry)')
+        self._run('PRAGMA incremental_vacuum')
+        return len(gone), size
+
     def delete_prefix(self, prefix):
         """Remove every entry whose name starts with prefix, and the bytes nothing names any more, giving their pages back (dmsh_build.py's staged outputs once its image is written)"""
         with self.lock:

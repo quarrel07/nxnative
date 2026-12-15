@@ -426,6 +426,16 @@ class Nvn(Base):
         with mock.patch.object(nsp, 'say', said.append): self.build(False)
         self.assertEqual(self.ran, []); self.assertNotIn(OLD, self.entries()); self.assertIn(NEW, self.entries())
 
+    def test_earlier_metal_compilers_compiles_go(self):   # after an Xcode update: Mac compiles no Mac library holds go with a build; the libraries' own, and the iPhone's, stay
+        self.build(False)
+        lib = self.sh / 'cache' / f'b-{CHAIN}'; nsp.shader_lib.expand(lib); (lib / 'k_b.metallib').write_bytes(b'lib')
+        s = self.store()
+        for n, data in (('mac/held', b'lib'), ('mac/old', b'old'), ('ios/old', b'ios')): s.put(f'metallib/{n}.metallib', data, 0)
+        s.close(); said = []
+        with mock.patch.object(nsp, 'say', said.append): self.build(False)
+        self.assertEqual(set(self.store().names('metallib/')), {'metallib/mac/held.metallib', 'metallib/ios/old.metallib'})
+        self.assertTrue(any(m.startswith('removed Metal compiles the Mac libraries no longer use') for m in said), said)
+
     def test_older_compile_caches_go_with_a_build(self):   # other chains' files and the one file from before generations, once this chain has its own; a failed build keeps them
         old = nsp.shader_cache.Store(self.sh / 'cache/cas.db'); old.put('metallib/ios/i.metallib', b'ios'); old.close()
         other = nsp.shader_cache.Store(self.sh / 'cache/cas-fedcba987654.db'); other.put('metallib/mac/m.metallib', b'mac'); other.close()

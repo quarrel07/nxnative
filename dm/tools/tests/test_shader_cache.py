@@ -591,6 +591,17 @@ class Prune(Base):
         self.store.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
         self.assertLess(self.path.stat().st_size, big // 4)
 
+    def test_earlier_compilers_compiles_go(self):   # an Xcode update: the same shaders compiled again under new names; the old names' bytes no library holds
+        now, h = time.time(), lambda b: hashlib.blake2b(b, digest_size=16).digest()
+        self.store.put('metallib/mac/new.metallib', b'NEW', now - 100); self.store.put('metallib/mac/old.metallib', b'OLD', now - 100)
+        self.store.put('metallib/mac/late.metallib', b'LATE', now + 100); self.store.put('metallib/ios/old.metallib', b'IOS', now - 100)
+        self.store.put('metallib/filled.json', b'{}', now - 100); self.store.put(f'shader/{D1}/mac/k_b.metallib', b'NEW', now - 100)
+        before = self.blobs()
+        self.assertEqual(self.store.prune_libraries('mac', {h(b'NEW')}, now)[0], 1)
+        self.assertEqual(set(self.store.names('metallib/')), {'metallib/mac/new.metallib', 'metallib/mac/late.metallib', 'metallib/ios/old.metallib', 'metallib/filled.json'})
+        self.assertEqual(self.blobs(), before - 1)
+        self.assertEqual(self.store.prune_libraries('mac', {h(b'NEW')}, now), (0, 0))
+
 
 class Generations(unittest.TestCase):   # one file per chain: a build writes its own, copies the Metal compiles it reads from older ones, and the older ones go whole after it
     A, B, C = '0123456789ab', 'bbbbbbbbbbbb', 'cccccccccccc'

@@ -4244,6 +4244,13 @@ Profiles whose capture needs other inputs can set [`glslc_capture_route`](../../
 - **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#found-on-this-game) (resolved).
 - **Check:** `test_nsp_mac.py` (`test_prune_shader_cache`, `test_prune_shader_cache_needs_success_and_the_list`).
 
+### An Xcode update left the earlier Metal compiler's compiles in the compile cache
+
+- **Symptom:** after an Xcode update, a game's `cas-<chain>.db` roughly doubles at its next build and never shrinks. Tears of the Kingdom after Xcode 27.3 (Metal 32023.928): 247,396 Mac compiles in a 6.8 GB file, of which 123,698 (2.8 GB) held bytes no Mac library holds.
+- **Cause:** a Metal compile's cache name covers the compiler (`dmsh_mtlcache.Cache.path`: the format, compile record and `compiler_id`), so a new compiler compiles every shader again under new names. Only that earlier compiler would look up the old names, and nothing removed them: `prune_shaders` covers `shader/<digest>` entries, `drop_generations` other chains' files.
+- **Fix:** `prune_shader_cache` also calls `Store.prune_libraries('mac', held, since)`: the `metallib/mac/*.metallib` entries whose bytes (their blob's BLAKE2b-16) no `.metallib` of the Mac's `b-<chain>` library holds and that are older than the build's `_b_cas.txt` go, with the bytes nothing names any more, and one line says how many and how much. The Mac only: a Mac build's library says nothing of the iPhone's compiles, which `drop_generations` keeps for its next build. Going back to the earlier Xcode compiles those shaders again once.
+- **Check:** `test_shader_cache.py` (`Prune.test_earlier_compilers_compiles_go`), `test_nsp_mac.py` (`test_earlier_metal_compilers_compiles_go`).
+
 ### A shader build that keeps its packages in memory runs one worker at a time
 
 - **Symptom:** the NSP script's Mac or iOS shader step for a game with very large shader packages runs at one or two shaders a second whatever `J` is. Its Python process sits at one full core, mostly system time, while few `metal` compiles run. Pokémon Pokopia (4.4 GB of packages, 131,426 shaders): players reported ETAs of 20 to 200 hours ([seedds/nxnative#1036](https://github.com/seedds/nxnative/issues/1036)).

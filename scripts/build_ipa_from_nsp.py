@@ -3485,7 +3485,8 @@ def prune_shader_cache(sh, chain):
     In the chain's own file, the per-shader entries (shader/<digest>) the build did not list go: a shader's digest covers the profile's inputs too, so an edit of the shader map within one chain
     leaves old ones. The digests in use are listed by dmsh_build.py's full build in b-<chain>/_b_cas.txt beside the Mac outputs (every full build writes them); index/ cannot tell, since a cache
     hit does not rewrite it. No list (libraries from before the list): no entry goes. An entry newer than the list stays. Removals that fail are one [RED] line, as for the libraries.
-    Logs the space of the sources and reflection: an entry's libraries are the Metal compiles'"""
+    Logs the space of the sources and reflection: an entry's libraries are the Metal compiles'. Then the Mac's Metal compiles whose bytes no Mac library holds go under the same list and time
+    (Store.prune_libraries): an Xcode update compiles every shader again and leaves the earlier compiler's, 2.8 GB of Tears of the Kingdom's 6.8 GB file after Xcode 27.3"""
     folder = sh / 'cache'
     shader_cache.drop_generations(folder, chain, say, remove=lambda p: retire(sh.parent, p))
     used = shader_lib.view(folder / f'b-{chain}') / '_b_cas.txt'
@@ -3493,9 +3494,16 @@ def prune_shader_cache(sh, chain):
     except OSError: return 0
     if not shader_cache.exists(shader_cache.chain_file(folder, chain)): return 0
     store = shader_cache.Store(shader_cache.chain_file(folder, chain), say)
-    try: n, size = store.prune_shaders(keep, since)
+    try:
+        n, size = store.prune_shaders(keep, since)
+        if n: say(f'removed old shader cache entries: {n:,} ({amount(size, "B")})')
+        # The Mac's Metal compiles the libraries do not hold: an earlier Metal compiler's (an Xcode update compiles every shader again). Under the same list and time as the
+        # entries above. The Mac only: a Mac build's list says nothing of the iPhone's compiles, which drop_generations keeps for its next build
+        held = {hashlib.blake2b(f.read_bytes(), digest_size=16).digest() for f in shader_lib.view(folder / f'b-{chain}').glob('**/*.metallib')}
+        if held:
+            m, freed = store.prune_libraries('mac', held, since)
+            if m: say(f"removed Metal compiles the Mac libraries no longer use (an earlier Metal compiler's): {m:,} ({amount(freed, 'B')})")
     finally: store.close()
-    if n: say(f'removed old shader cache entries: {n:,} ({amount(size, "B")})')
     return n
 
 
