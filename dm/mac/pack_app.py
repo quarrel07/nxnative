@@ -189,11 +189,12 @@ def strip_detritus(app):   # the "._name" files a copy from or onto an exFAT vol
                 except OSError: pass   # a ._ file the volume maps to the attributes of the file it belongs to: gone with them
 
 
-def sign(app, identity, codesign, nested=()):   # the new data bundles and the inner host first, then the bundle (its resources and the launcher); no --options runtime (see the top)
+def sign(app, identity, codesign, nested=(), keychain=None):   # the new data bundles and the inner host first, then the bundle (its resources and the launcher); no --options runtime (see the top)
+    kc = ['--keychain', str(keychain)] if keychain and identity != '-' else []   # an identity in a keychain outside the search list (scripts/local_sign_identity.sh)
     strip_detritus(app)   # before codesign reads the bundle, so that a build folder or an output folder on exFAT is not a signing failure
     def refused(e): return any(s in str(e) for s in ('detritus', '._', 'not signed at all'))   # Finder information or resource forks on copied files, "._name" files
     def first(target):   # → None when signed, else why not
-        try: run([codesign, '--force', '--sign', identity, target])
+        try: run([codesign, '--force', *kc, '--sign', identity, target])
         except SystemExit as e: return e
     # The new data bundles at once: codesign reads a bundle on one core, at about 180 MB/s, and each bundle is its own (Ocarina of Time's shader libraries and pipeline archive, the
     # two a build after a chain change makes anew: 70 s one after the other, 38 s together, the same signatures). One it refuses is signed again below, alone, after the others
@@ -204,7 +205,7 @@ def sign(app, identity, codesign, nested=()):   # the new data bundles and the i
         if not refused(e): raise e
         subprocess.run(['xattr', '-cr', str(app)], capture_output=True)   # Finder information or resource forks on copied files: codesign refuses them
         strip_detritus(app)
-        run([codesign, '--force', '--sign', identity, target])
+        run([codesign, '--force', *kc, '--sign', identity, target])
     strip_detritus(app)   # codesign sets an attribute on what it signs, which is a "._name" file again on exFAT: the signature still verifies without it, and a later --force would refuse it
 
 
@@ -692,7 +693,7 @@ def pack(a):
     if msl_name.startswith('b-'): info['DMChain'] = msl_name[2:]   # the library chain the app carries (a Vulkan or GL game's vk / gl has none)
     (c / 'Info.plist').write_bytes(plistlib.dumps(info))
     (c / 'PkgInfo').write_text('APPL????')
-    step(f'signing ({"ad-hoc" if a.sign == "-" else a.sign})'); sign(tmp, a.sign, codesign, fresh)   # a new data bundle is read whole once; the app's signature then takes its hash
+    step(f'signing ({"ad-hoc" if a.sign == "-" else a.sign})'); sign(tmp, a.sign, codesign, fresh, a.sign_keychain)   # a new data bundle is read whole once; the app's signature then takes its hash
     had_old = out.exists()
     replace_app(tmp, out)
     # The large inputs as the keys took them, each with the SHA-256 of its bytes where one is known (as_packed): the app's copy's for a clone (the RomFS image, the pipeline
@@ -741,6 +742,7 @@ def parse(argv):
     ap.add_argument('--version'); ap.add_argument('--bundle-id'); ap.add_argument('--category'); ap.add_argument('--lang'); ap.add_argument('--marker', help='the profile\'s romfs_marker')
     ap.add_argument('--icon', help='the game icon (icon.jpg from the control data)')
     ap.add_argument('--sign', default='-', help='codesign identity (default: - = ad-hoc)')
+    ap.add_argument('--sign-keychain', help='the keychain file that holds the --sign identity, when it is not in the search list (scripts/local_sign_identity.sh)')
     ap.add_argument('--key', help='the reuse record (default: <out.app>.key beside the app); one beside the app from an earlier pack moves here')
     return ap.parse_args(argv)
 

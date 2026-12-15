@@ -359,7 +359,21 @@ public enum AppIconUpdater {
     }
 
     private static func runCodesign(_ executable: String, identity: String, appURL: URL) -> ProcessOutput {
-        runProcess(executable, arguments: ["--force", "--sign", identity, appURL.path])
+        runProcess(executable, arguments: ["--force"] + localSigningKeychainArguments(for: identity) + ["--sign", identity, appURL.path])
+    }
+
+    /// Fork: the certificate this Mac signs NxNative and the game apps with (scripts/local_sign_identity.sh) lives in its own keychain
+    /// file outside the search list. Re-signing an app it signed unlocks that keychain with its own password and names it to codesign.
+    static let localSigningName = "nxnative local signing"
+    static func localSigningKeychainArguments(for identity: String) -> [String] {
+        guard identity == localSigningName else { return [] }
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/nxnative/signing", isDirectory: true)
+        let keychain = dir.appendingPathComponent("signing.keychain-db").path
+        guard let password = try? String(contentsOf: dir.appendingPathComponent("keychain-password"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines), !password.isEmpty else { return [] }
+        _ = runProcess("/usr/bin/security", arguments: ["unlock-keychain", "-p", password, keychain])
+        return ["--keychain", keychain]
     }
 
     private static func isDetritusError(_ output: String) -> Bool {

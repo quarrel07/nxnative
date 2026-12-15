@@ -98,35 +98,10 @@ if [[ -x "$SCRIPT_DIR/fork_update.sh" ]] && FORK_COMMIT="$(git -C "$REPO_ROOT" r
     /usr/libexec/PlistBuddy -c "Add :NxForkCheckout string $REPO_ROOT" -c "Add :NxForkCommit string $FORK_COMMIT" "$APP_BUNDLE/Contents/Info.plist"
 fi
 
-# Fork: sign with a certificate made on this Mac, so every rebuild is the same app to macOS. An ad-hoc signature's designated
-# requirement is the build's own hash, so after each update macOS forgot the Documents access granted to the last build and asked
-# again. The certificate lives in its own keychain file with its own random password (not in the login keychain, not in the search
-# list), and codesign may use its key without asking, so signing never shows a prompt. NXNATIVE_SIGN_IDENTITY=- signs ad-hoc as before;
-# if anything here fails, the build signs ad-hoc too.
-local_sign_identity() {
-    local dir="$HOME/Library/Application Support/nxnative/signing"
-    local kc="$dir/signing.keychain-db" pwfile="$dir/keychain-password" name="nxnative local signing"
-    if [[ ! -f "$kc" || ! -s "$pwfile" ]]; then
-        rm -rf "$dir" && mkdir -p "$dir" && chmod 700 "$dir" || return 1
-        local tmp; tmp="$(mktemp -d "${TMPDIR:-/tmp}/nxnative-sign.XXXXXX")" || return 1
-        local pw; pw="$(/usr/bin/openssl rand -hex 24)" || return 1
-        printf '%s\n' "$pw" > "$pwfile" && chmod 600 "$pwfile"
-        printf '[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=%s\n[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' "$name" > "$tmp/cert.cnf"
-        /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/key.pem" -out "$tmp/cert.pem" -days 36500 -config "$tmp/cert.cnf" >/dev/null 2>&1 \
-            && /usr/bin/openssl pkcs12 -export -inkey "$tmp/key.pem" -in "$tmp/cert.pem" -out "$tmp/id.p12" -passout "pass:$pw" -name "$name" >/dev/null 2>&1 \
-            && security create-keychain -p "$pw" "$kc" >/dev/null 2>&1 \
-            && security set-keychain-settings "$kc" \
-            && security unlock-keychain -p "$pw" "$kc" \
-            && security import "$tmp/id.p12" -k "$kc" -P "$pw" -T /usr/bin/codesign >/dev/null 2>&1 \
-            && security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" >/dev/null 2>&1
-        local rc=$?
-        rm -rf "$tmp"
-        if (( rc != 0 )); then rm -rf "$dir"; return 1; fi
-    fi
-    security unlock-keychain -p "$(cat "$pwfile")" "$kc" >/dev/null 2>&1 || return 1
-    security find-identity -p codesigning "$kc" 2>/dev/null | awk -v n="\"$name\"" 'index($0, n) {print $2; exit}'
-}
-SIGN_KC="$HOME/Library/Application Support/nxnative/signing/signing.keychain-db"
+# Fork: sign with the certificate made on this Mac (scripts/local_sign_identity.sh), so every rebuild is the same app to macOS and keeps the
+# Documents access and App Management granted to the last one. NXNATIVE_SIGN_IDENTITY=- signs ad-hoc as before; so does any failure here.
+source "$REPO_ROOT/scripts/local_sign_identity.sh"
+SIGN_KC="$NXNATIVE_SIGN_KEYCHAIN"
 SIGN_ID=""
 if [[ "${NXNATIVE_SIGN_IDENTITY:-}" != "-" ]]; then SIGN_ID="$(local_sign_identity || true)"; fi
 if [[ -n "$SIGN_ID" ]] && codesign --force --deep --keychain "$SIGN_KC" --sign "$SIGN_ID" "$APP_BUNDLE" >/dev/null 2>&1; then
