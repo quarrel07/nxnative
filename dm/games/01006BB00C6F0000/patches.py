@@ -147,6 +147,24 @@ def render_size(ctx):
         site(at, _le([word])); s = here(); emit(word); above_one(1, lambda: emit(0x1e300821)); emit(B(here(), at + 4))   # fmul s1,s1,s16
         put(at, [B(at, s)], '[local render scale] light tiles: the most (1920.0 or 1080.0) x the host\'s render scale')
 
+    # The shadow map. main+0x100a980 makes the sun's shadow map, one 2048x2048 depth target (format 0x1307, by main+0x1023070, its only caller;
+    # traced with DM_NVN_SIZECALL=2048x2048: the game's only texture of that size), the same at every scale: at 2.0 each shadow texel covers twice the
+    # screen pixels it does at 1.0, and shadow edges keep 1.0's steps while the rest sharpens. The two shaders that sample it (bezel_pbr, a comparison
+    # sampler) hold no 2048 or 1/2048 of their own. Above a scale of 1.0 it is made 2048 x the host's render scale on a side (2.0: 4096, 3.1: 6348); it is
+    # placed in the render-target pool, which grows with the square of the scale. orr w0,wzr,#0x800; orr w1,wzr,#0x800 at main+0x100a9a8 branch to the stub,
+    # which comes back to the game's bl at main+0x100a9b0 (w2, the format, is set before).
+    stub(0x100a9a8, [0x321503e0, 0x321503e1], 0x100a9b0, 'shadow map (2048x2048) x the host\'s render scale',
+         lambda: (emit(mov(0, 0x800)), scale(0), emit(0x2a0003e1)))   # mov w1,w0
+    # The same function records the pass that draws it once (main+0x1146cc0, done flag +0x898) with a 2048.0 x 2048.0 viewport (sp+0x28) and a
+    # 2048 x 2048 scissor (sp+0x58): drawn at that size, a larger map is filled only in its corner. mov x8,#0x45000000 at main+0x100aafc
+    # branches to the stub, which writes both at the map's size (x9 free: the game's bl just before clobbers it) and comes back to the game's
+    # str x8,[sp,#0x58] at main+0x100ab0c
+    stub(0x100aafc, [0xd2a8a008, 0xf2e8a008, 0xf90017e8, 0xb21503e8], 0x100ab0c, 'shadow pass viewport and scissor (2048) x the host\'s render scale',
+         lambda: (emit(mov(9, 0x800)), scale(9),
+                  emit(0x1e230131), emit(0x1e260228), emit(orr32(8, 8)),   # ucvtf s17,w9; fmov w8,s17; orr x8,x8,x8,lsl #32: the viewport's two floats
+                  emit(0xf90017e8),                                        # str x8,[sp,#0x28]
+                  emit(0x2a0903e8), emit(0xaa098108)))                     # mov w8,w9; orr x8,x8,x9,lsl #32: the scissor
+
     # The render targets' memory pool. The game makes one pool of 0x1a800000 bytes (424 MB, flags 0xa1; main+0xaa9c in the graphics setup at
     # main+0xaa40) and places its render targets in it itself. Sized for 1920x1080: with the docked size scaled, the targets overlap (on the title the
     # bloom passes sample their own targets: the "Press L+R" logo comes out see-through and the copyright line is lost). The pool grows with the square
