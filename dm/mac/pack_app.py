@@ -398,17 +398,32 @@ def selected_inputs(a):
 
 
 def replace_app(tmp, out):
-    if out.exists():
-        # RENAME_SWAP exchanges complete directories atomically; a failed swap leaves the old app at out.
-        swap = ctypes.CDLL(None, use_errno=True).renamex_np
-        swap.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
-        swap.restype = ctypes.c_int
-        if swap(os.fsencode(tmp), os.fsencode(out), 2):
-            err = ctypes.get_errno()
-            if err not in (errno.ENOTSUP, errno.EOPNOTSUPP): raise OSError(err, os.strerror(err), str(out))
-            swap_by_moves(tmp, out)   # a volume without RENAME_SWAP (Mac OS Extended, Journaled: [Errno 45])
-    else:
+    if not out.exists():
         tmp.rename(out)
+    elif contents_only(tmp) and contents_only(out):
+        # The new Contents into the app folder that is there: macOS scans an app's files before its first start ("Verifying", minutes for a large game) and keeps the result for
+        # the app's folder, not for its files: a new folder at out was scanned again after every rebuild, the same folder with new Contents was not (measured on a 5 GB app,
+        # ad-hoc and certificate-signed alike: 28 s for a new folder, 0.1 s for new Contents). Its time changes so that Finder and Launch Services read the app again.
+        swap_dirs(tmp / 'Contents', out / 'Contents')
+        os.utime(out)
+    else:
+        swap_dirs(tmp, out)
+
+
+def contents_only(app):   # the app folder holds Contents and nothing else (a folder Finder or another tool wrote into is replaced whole, as before)
+    try: return [e.name for e in os.scandir(app)] == ['Contents']
+    except OSError: return False
+
+
+def swap_dirs(new, old):
+    # RENAME_SWAP exchanges complete directories atomically; a failed swap leaves the old one in place.
+    swap = ctypes.CDLL(None, use_errno=True).renamex_np
+    swap.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+    swap.restype = ctypes.c_int
+    if swap(os.fsencode(new), os.fsencode(old), 2):
+        err = ctypes.get_errno()
+        if err not in (errno.ENOTSUP, errno.EOPNOTSUPP): raise OSError(err, os.strerror(err), str(old))
+        swap_by_moves(new, old)   # a volume without RENAME_SWAP (Mac OS Extended, Journaled: [Errno 45])
 
 
 def swap_by_moves(tmp, out):

@@ -891,6 +891,21 @@ class PackReuse(unittest.TestCase):
         self.assertEqual((out / 'Contents/id').read_text(), 'new')
         self.assertEqual((tmp / 'Contents/id').read_text(), 'old')
 
+    def test_replace_keeps_the_app_folder_and_swaps_its_contents(self):
+        out, tmp = self.tmp / 'Game.app', self.tmp / 'Game.app.partial'
+        for n, tree in ((out, 'old'), (tmp, 'new')): (n / 'Contents').mkdir(parents=True); (n / 'Contents/id').write_text(tree)
+        folder = out.stat().st_ino
+        pack_app.replace_app(tmp, out)
+        self.assertEqual(out.stat().st_ino, folder)   # the same folder: macOS does not scan the app again
+        self.assertEqual((out / 'Contents/id').read_text(), 'new')
+        self.assertEqual((tmp / 'Contents/id').read_text(), 'old')
+        pack_app.replace_app(tmp, out)   # the roll-back after a failed key write swaps back the same way
+        self.assertEqual((out / 'Contents/id').read_text(), 'old')
+        (out / 'Icon\r').write_text('')   # something beside Contents: the folder is replaced whole, as before
+        pack_app.replace_app(tmp, out)
+        self.assertEqual((out / 'Contents/id').read_text(), 'new')
+        self.assertFalse((out / 'Icon\r').exists())
+
     def test_fallback_clears_an_old_app_a_killed_build_left_aside(self):
         out, tmp, aside = self.tmp / 'Game.app', self.tmp / 'Game.app.partial', self.tmp / 'Game.app.old'
         for n, tree in ((out, 'old'), (tmp, 'new'), (aside, 'killed')): (n / 'Contents').mkdir(parents=True); (n / 'Contents/id').write_text(tree)
