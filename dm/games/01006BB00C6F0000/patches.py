@@ -60,7 +60,7 @@ BINDING = [
 from nso_asm import ADRP, B
 import struct
 
-W0, H0 = 1920, 1080
+w0, h0 = 1920, 1080
 
 
 def _le(words): return ''.join(struct.pack('<I', w).hex() for w in words)
@@ -88,9 +88,9 @@ def render_size(ctx):
     tofloat = lambda d: (0x1e230011 | d << 5, 0x1e260220 | d)   # ucvtf s17,wD; fmov wD,s17
 
     def packed(d, floats=False):   # xD = scaled 1920 | scaled 1080 << 32 (as two floats with floats); writes x16 too
-        emit(mov(d, W0)); scale(d)
+        emit(mov(d, w0)); scale(d)
         if floats: [emit(w) for w in tofloat(d)]
-        emit(mov(16, H0)); scale(16)
+        emit(mov(16, h0)); scale(16)
         if floats: [emit(w) for w in tofloat(16)]
         emit(orr32(d, 16))
 
@@ -105,11 +105,11 @@ def render_size(ctx):
     stub(0x101dbe0, [0xd280f008, 0xf2c08708], 0x101dbe8, 'window texture size x the host\'s render scale', lambda: packed(8))
     # mode turns docked: w1, w2 = 1920, 1080, then the shared tail (b main+0x102376c)
     stub(0x10237d8, [0x32190fe1, 0x52808702, 0x17ffffe3], 0x102376c, 'docked crop x the host\'s render scale',
-         lambda: (emit(mov(1, W0)), scale(1), emit(mov(2, H0)), scale(2)))
+         lambda: (emit(mov(1, w0)), scale(1), emit(mov(2, h0)), scale(2)))
     # four full-screen textures: w0 = w2 = 1920, w1 = x3 = 1080, then the game's bl
     for at in (0x913a10, 0x913a68, 0x913ab0, 0x913af8):
         stub(at, [0x52808701, 0x32190fe0, 0x32190fe2, 0xaa0103e3], at + 16, 'full-screen texture size x the host\'s render scale',
-             lambda: (emit(mov(0, W0)), scale(0), emit(mov(1, H0)), scale(1), emit(0x2a0003e2), emit(0xaa0103e3)))   # mov w2,w0; mov x3,x1
+             lambda: (emit(mov(0, w0)), scale(0), emit(mov(1, h0)), scale(1), emit(0x2a0003e2), emit(0xaa0103e3)))   # mov w2,w0; mov x3,x1
 
     # The 3D size. The game draws its 3D below the size it outputs, by a dynamic-resolution level: main+0x1023ce0 (graphics system, level, its 3D targets)
     # works out height = 1080 - 36 x level and width = height x 16/9, stores them as the docked 3D size (+0x6e40/+0x6e44, level at +0x6e4c) when the
@@ -127,7 +127,7 @@ def render_size(ctx):
         assert here() - ble == (n + 1) * 4, 'docked 3D size stub: b.le must land right after the body'
 
     stub(0x1023d5c, [0x528dc98b], 0x1023d60, 'docked 3D size (dynamic-resolution level) -> the scaled output size',
-         lambda: (above_one(24, lambda: (emit(mov(10, W0)), scale(10), emit(mov(8, H0)), scale(8))), emit(0x528dc98b)))
+         lambda: (above_one(24, lambda: (emit(mov(10, w0)), scale(10), emit(mov(8, h0)), scale(8))), emit(0x528dc98b)))
     # The setup step main+0xab00 writes the first docked 3D size (1408x792, +0x6e40) before any level is set: the same size, so it matches.
     # mov x8,#1408 at main+0xab44 branches to the stub, which comes back to the game's adrp at main+0xab48; its movk x8,#792,lsl #32 at main+0xab50
     # becomes a nop (the stub makes all of x8)

@@ -214,8 +214,16 @@ int main(void) {
     assert(get_u32(state, 0x200) == 0);
     set_f32(state, 0x10, 0.5f);
     assert(call_drs_guarded(ctrl, state) == 0);
-    // Unset (0), 1.0, >1.0, negative, NaN fall through to drs_controller (stays at level 3 during settling).
-    const float passthrough[] = {0.0f, 1.0f, 1.5f, -0.5f, NAN};
+    // [local 4K experiment] scales above 1.0 up to 3.0 lock level 0 too.
+    const float locked[] = {1.5f, 3.0f};
+    for (size_t i = 0; i < sizeof locked / sizeof *locked; i++) {
+        init_ctrl(ctrl, 200.0f, 83.0f, 3, 10);
+        init_state(state, 60.0f, 1);
+        set_f32(state, 0x10, locked[i]);
+        assert(call_drs_guarded(ctrl, state) == 0);
+    }
+    // Unset (0), 1.0, above 3.0, negative, NaN fall through to drs_controller (stays at level 3 during settling).
+    const float passthrough[] = {0.0f, 1.0f, 3.5f, -0.5f, NAN};
     for (size_t i = 0; i < sizeof passthrough / sizeof *passthrough; i++) {
         init_ctrl(ctrl, 200.0f, 83.0f, 3, 10);
         init_state(state, 60.0f, 1);
@@ -235,7 +243,8 @@ int main(void) {
         assert(call_rs_status(pack_ret(0.75f, 2), state, view, &nzcv, r16) == 2);
         assert(nzcv == 0xa0000000ULL && r16[0] == 0x1111222233334444ULL && r16[1] == 0x5555666677778888ULL);
         float out = call_rs_store(0.75f, state, view, &nzcv, r16, q30);
-        assert(out == 0.75f && get_f32(view, 0xe5c) == 0.75f && get_u32(state, 0x290) == 0);
+        // [local 4K experiment] 1.0 is inside the store stub's range (up to 3.0): it multiplies by 1.0 and records the same value
+        assert(out == 0.75f && get_f32(view, 0xe5c) == 0.75f && get_f32(state, 0x290) == (passthrough[i] == 1.0f ? 0.75f : 0.0f));
         assert(nzcv == 0xa0000000ULL && r16[0] == 0x1111222233334444ULL && r16[1] == 0x5555666677778888ULL);
         assert(q30[0] == 1 && q30[1] == 2 && q30[2] == 3 && q30[3] == 4);
     }

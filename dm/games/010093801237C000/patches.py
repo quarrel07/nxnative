@@ -15,22 +15,22 @@
 # Up to 3.0 (4800x2700); 2.4 = 3840x2160, 1.6 = 2560x1440.
 from nso_asm import ADRP, B, BL, LDRX, ADDR
 
-BUILD = '646761f643afebb379edd5e6a5151af2'   # 2.1.0 (v327680) main
+build = '646761f643afebb379edd5e6a5151af2'   # 2.1.0 (v327680) main
 
-THUNK_W, THUNK_H = 0x132f80, 0x132f90   # b to the width / height getter (main+0x132970 / +0x132980)
-TWIN_W, TWIN_H = 0x132fc0, 0x132fd0     # b to their twins (main+0x1329b0 / +0x1329c0), which read the same words
-GOT_W, GOT_H = 0x1cc3db8, 0x1cc3dc0     # the words that hold the addresses of the width and height
+thunk_w, thunk_h = 0x132f80, 0x132f90   # b to the width / height getter (main+0x132970 / +0x132980)
+twin_w, twin_h = 0x132fc0, 0x132fd0     # b to their twins (main+0x1329b0 / +0x1329c0), which read the same words
+got_w, got_h = 0x1cc3db8, 0x1cc3dc0     # the words that hold the addresses of the width and height
 # The renderer's calls (bl to a thunk), all below main+0x230000; the UI's calls are at main+0xe8f81c and above
-CALLS_W = [0x768d0, 0x150cc0, 0x1590a0, 0x1590ec, 0x159190, 0x1592a0, 0x1592c8, 0x1c7e7c, 0x1c9584, 0x1c958c, 0x1c95ac, 0x1c95b4, 0x1c95c0, 0x1c95c8,
+calls_w = [0x768d0, 0x150cc0, 0x1590a0, 0x1590ec, 0x159190, 0x1592a0, 0x1592c8, 0x1c7e7c, 0x1c9584, 0x1c958c, 0x1c95ac, 0x1c95b4, 0x1c95c0, 0x1c95c8,
            0x1c9608, 0x1ca5c4, 0x1ca5e4, 0x1cc484, 0x1cca50, 0x1d55a4, 0x1d710c, 0x1d8364, 0x1d8618, 0x1d87c4, 0x1d8a24, 0x1d8aa4, 0x1d8af4, 0x1d8ed0,
            0x1d9924, 0x1dbf38, 0x1dc17c, 0x1dcbdc, 0x1dedf8, 0x1e03e0, 0x1e84dc, 0x1e8510, 0x1fc0e4, 0x1fc9f0, 0x1ffcbc, 0x1ffd14, 0x1ffd1c, 0x1ffd2c,
            0x1ffda4, 0x1ffdc0, 0x1ffdc8, 0x21960c, 0x219758]
-CALLS_H = [0x76900, 0x150cc8, 0x1590a8, 0x1590f4, 0x159198, 0x1592b4, 0x1592d0, 0x1c7e90, 0x1c9588, 0x1c959c, 0x1c95dc, 0x1c95e4, 0x1c95f0, 0x1c95f8,
+calls_h = [0x76900, 0x150cc8, 0x1590a8, 0x1590f4, 0x159198, 0x1592b4, 0x1592d0, 0x1c7e90, 0x1c9588, 0x1c959c, 0x1c95dc, 0x1c95e4, 0x1c95f0, 0x1c95f8,
            0x1c9620, 0x1cc49c, 0x1cca58, 0x1d55ac, 0x1d711c, 0x1d836c, 0x1d8630, 0x1d87cc, 0x1d8a2c, 0x1d8ab0, 0x1d8afc, 0x1d8ed8, 0x1d9934, 0x1dbf4c,
            0x1dc184, 0x1dcbe4, 0x1dee08, 0x1e03e8, 0x1e84f0, 0x1e8518, 0x1fc0ec, 0x1fc9f8, 0x1ffccc, 0x1ffd34, 0x1ffd80, 0x1ffd90, 0x1ffde4, 0x219624,
            0x219794]
 # The calls above that go through the twins' thunks
-TWIN_CALLS = {0x768d0, 0x150cc0, 0x1592a0, 0x1c9584, 0x1c95ac, 0x1c95c0, 0x1c9608, 0x1ca5c4, 0x1ca5e4, 0x1cca50, 0x1d710c, 0x1dbf38, 0x1e8510, 0x1ffcbc,
+twin_calls = {0x768d0, 0x150cc0, 0x1592a0, 0x1c9584, 0x1c95ac, 0x1c95c0, 0x1c9608, 0x1ca5c4, 0x1ca5e4, 0x1cca50, 0x1d710c, 0x1dbf38, 0x1e8510, 0x1ffcbc,
               0x1ffd14, 0x1ffda4, 0x1ffdc0, 0x1ffdc8,
               0x76900, 0x150cc8, 0x1592b4, 0x1c9588, 0x1c95dc, 0x1c95f0, 0x1c9620, 0x1cca58, 0x1d711c, 0x1dbf4c, 0x1ffd80, 0x1ffd90, 0x1ffde4}
 
@@ -59,10 +59,10 @@ def render_size(ctx):
             emit(w)
         return s
 
-    fw, fh = getter(GOT_W), getter(GOT_H)
-    for calls, thunk, twin, f, which in ((CALLS_W, THUNK_W, TWIN_W, fw, 'width'), (CALLS_H, THUNK_H, TWIN_H, fh, 'height')):
+    fw, fh = getter(got_w), getter(got_h)
+    for calls, thunk, twin, f, which in ((calls_w, thunk_w, twin_w, fw, 'width'), (calls_h, thunk_h, twin_h, fh, 'height')):
         for at in calls:
-            to = twin if at in TWIN_CALLS else thunk
+            to = twin if at in twin_calls else thunk
             ctx.site(at, _le(f'{BL(at, to):08x}'))
             ctx.put(at, [BL(at, f)], f'[local render scale] renderer\'s screen {which} -> the game\'s {which} x the host\'s render scale')
 
@@ -178,7 +178,7 @@ def render_size(ctx):
     ctx.render_scale = 3   # the largest scale the stubs take (4800x2700)
 
 
-FRAME_STEP = {BUILD: render_size}
+FRAME_STEP = {build: render_size}
 
 # How general each patch is and could be (dm/tools/docs_patches.py "Binding"): see the comment at the top
 BINDING = [

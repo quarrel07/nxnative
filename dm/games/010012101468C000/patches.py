@@ -21,10 +21,10 @@ from nso_asm import ADRP, B, BL
 from nso_match import MatchError
 import struct
 
-W0, H0 = 1600, 900
+w0, h0 = 1600, 900
 
 # Every word the stub replaces or relies on, as it reads in 1.0.0 (v0) main. A build whose words differ gets no stub (a red line) and the game's own sizes
-EXPECT = {
+expect = {
     'get width': (0x1248, ['5280c800', 'd65f03c0']),                  # COsContext::GetScreenWidth: mov w0,#1600; ret
     'get height': (0x1250, ['52807080', 'd65f03c0']),                 # COsContext::GetScreenHeight: mov w0,#900; ret
     'full': (0x11dfe0, ['d280c800', 'f2c07080', 'd65f03c0']),         # NRenderTargets::SAllocDim::FullResolution: mov x0,#1600; movk x0,#900,lsl #32; ret
@@ -41,10 +41,13 @@ EXPECT = {
     'thermal': (0xfb0e10, ['5280c809', '1ac82529', '7100291f', '5280708a', '1ac8254a', '91030260', '1a9f9529', '7100251f', '1a9f9548', 'b3602509', 'b20003e8']),
 }
 # bl GetScreenWidth / bl GetScreenHeight in the code that sizes what is drawn (the rest keep the HUD's 1600x900)
-CALLS = [(0x1a5cc0, 'w'), (0x1a5cc8, 'h'),    # IGraphicsContext::BuildContext
+calls = [(0x1a5cc0, 'w'), (0x1a5cc8, 'h'),    # IGraphicsContext::BuildContext
          (0x3c6384, 'w'), (0x3c638c, 'h'), (0x3c6508, 'w'), (0x3c6510, 'h'),    # CGameArchitecture::CGameArchitecture
          (0x3c6f80, 'w'), (0x3c6f88, 'h')]    # CGameArchitecture::Update (docked)
-DYN_CALL, DYN_GET = 0xb30444, 0x3c08a0   # CGameRenderJob::RenderGamePass: bl CDynamicResolutionControl::GetResolutionScale
+dyn_call, dyn_get = 0xb30444, 0x3c08a0   # CGameRenderJob::RenderGamePass: bl CDynamicResolutionControl::GetResolutionScale
+
+
+anchor = 0x1248   # COsContext::GetScreenWidth: the address locate reports, which the stub's addresses move with
 
 
 def _bl(frm, to): return BL(frm, to)
@@ -53,14 +56,14 @@ def _bl(frm, to): return BL(frm, to)
 def locate(module):
     img = module.image
     word = lambda a: struct.unpack_from('<I', img, a)[0]
-    for name, (at, words) in EXPECT.items():
+    for name, (at, words) in expect.items():
         got = [f'{word(at + 4 * i):08x}' for i in range(len(words))]
-        if got != words:   # EXPECT holds each instruction word as a hex number
+        if got != words:   # expect holds each instruction word as a hex number
             raise MatchError(f'{name} at {at:#x} reads {" ".join(got)}')
-    for at, which in CALLS:
+    for at, which in calls:
         if word(at) != _bl(at, 0x1248 if which == 'w' else 0x1250): raise MatchError(f'no bl GetScreen{"Width" if which == "w" else "Height"} at {at:#x}')
-    if word(DYN_CALL) != _bl(DYN_CALL, DYN_GET): raise MatchError(f'no bl GetResolutionScale at {DYN_CALL:#x}')
-    return 0x1248, 'v0'
+    if word(dyn_call) != _bl(dyn_call, dyn_get): raise MatchError(f'no bl GetResolutionScale at {dyn_call:#x}')
+    return anchor, 'v0'
 
 
 def _le(words): return ''.join(struct.pack('<I', int(w, 16)).hex() for w in words)
@@ -68,6 +71,7 @@ def _le(words): return ''.join(struct.pack('<I', int(w, 16)).hex() for w in word
 
 def render_size(ctx):
     here, emit, site, put = ctx.here, ctx.emit, ctx.site, ctx.put
+    o = ctx.base - anchor   # the addresses here are 1.0.0's; they move with the anchor locate found
 
     def scale(d):   # wD = round(wD * scale / 4) * 4 when the host's scale is above 1.0; writes x17, s16, s17 and the flags
         s = here()
@@ -89,19 +93,20 @@ def render_size(ctx):
     lsr1 = lambda d: 0x53017c00 | d << 5 | d
 
     def packed(d, half=False):   # xD = scaled 1600 | scaled 900 << 32 (each halved for 800x450); writes x16 too
-        emit(mov(d, W0)); scale(d)
-        emit(mov(16, H0)); scale(16)
+        emit(mov(d, w0)); scale(d)
+        emit(mov(16, h0)); scale(16)
         if half: emit(lsr1(d)); emit(lsr1(16))
         emit(orr32(d, 16))
 
-    def at(name): return EXPECT[name][0]
-    def check(name): site(at(name), _le(EXPECT[name][1]))
+    def at(name): return expect[name][0] + o
+    def check(name): site(at(name), _le(expect[name][1]))
 
     # functions: scaled width / height for the render code's calls
-    fw = here(); emit(mov(0, W0)); scale(0); emit(0xd65f03c0)
-    fh = here(); emit(mov(0, H0)); scale(0); emit(0xd65f03c0)
-    for a, which in CALLS:
-        site(a, struct.pack('<I', _bl(a, 0x1248 if which == 'w' else 0x1250)).hex())
+    fw = here(); emit(mov(0, w0)); scale(0); emit(0xd65f03c0)
+    fh = here(); emit(mov(0, h0)); scale(0); emit(0xd65f03c0)
+    for a, which in calls:
+        a += o
+        site(a, struct.pack('<I', _bl(a, o + (0x1248 if which == 'w' else 0x1250))).hex())
         put(a, [_bl(a, fw if which == 'w' else fh)], f'[local render scale] bl GetScreen{"Width" if which == "w" else "Height"} -> the scaled size')
 
     # FullResolution / QuarterResolution (leaves: return straight to the caller)
@@ -115,13 +120,13 @@ def render_size(ctx):
         put(at(name), [B(at(name), s)], f'[local render scale] {name}: render target size x the host\'s render scale')
 
     # copy_opaque_color_buffer_for_context: each mov w0 is followed by a bl
-    for name, v in (('color copy w', W0), ('color copy h', H0)):
+    for name, v in (('color copy w', w0), ('color copy h', h0)):
         check(name); s = here(); emit(mov(0, v)); scale(0); emit(B(here(), at(name) + 4))
         put(at(name), [B(at(name), s)], f'[local render scale] {name}: x the host\'s render scale')
 
     # bloom sizes: max(1, size / w20) each, as the game's (cmp w20,#size; csinc ..., ls), packed to 32 bits; the block's other moves repeated
     check('bloom'); s = here(); a = at('bloom')
-    emit(mov(8, W0)); scale(8); emit(mov(9, H0)); scale(9)
+    emit(mov(8, w0)); scale(8); emit(mov(9, h0)); scale(9)
     for w in (0x6b08029f, 0x1ad40908, 0x1a9f9508,   # cmp w20,w8; udiv w8,w8,w20; csinc w8,w8,wzr,ls
               0x6b09029f, 0x1ad40929, 0x1a9f9529,   # cmp w20,w9; udiv w9,w9,w20; csinc w9,w9,wzr,ls
               0xb20003ea, 0x910043e1, 0xaa1303e0, 0x2a1603e2,   # mov x10,#0x100000001; add x1,sp,#0x10; mov x0,x19; mov w2,w22 (the game's)
@@ -132,7 +137,7 @@ def render_size(ctx):
 
     # thermal visor: max(1, size >> w8) each (the game's clamps, shift above 31 -> 1), packed to 32 bits; add x0,x19,#0xc0 repeated
     check('thermal'); s = here(); a = at('thermal')
-    emit(mov(9, W0)); scale(9); emit(mov(10, H0)); scale(10)
+    emit(mov(9, w0)); scale(9); emit(mov(10, h0)); scale(10)
     for w in (0x1ac82529, 0x1ac8254a,   # lsr w9,w9,w8; lsr w10,w10,w8
               0x71007d1f, 0x1a9f9129, 0x1a9f914a,   # cmp w8,#31; csel w9,w9,wzr,ls; csel w10,w10,wzr,ls
               0x7100013f, 0x1a9f1529, 0x7100015f, 0x1a9f154a,   # at least 1 each
@@ -143,15 +148,16 @@ def render_size(ctx):
     put(a, [B(a, s)], '[local render scale] thermal visor target sizes x the host\'s render scale (32-bit packed height)')
 
     # the game's resolution drops: 1.0 while the host's scale is above 1.0, else the game's own answer
-    site(DYN_CALL, struct.pack('<I', _bl(DYN_CALL, DYN_GET)).hex()); s = here()
+    dc, dg = dyn_call + o, dyn_get + o
+    site(dc, struct.pack('<I', _bl(dc, dg)).hex()); s = here()
     emit(ADRP(17, s, ctx.state))
     for w in (0xbd401230,     # ldr s16,[x17,#0x10]   the host's render scale
               0x1e2e1011,     # fmov s17,#1.0
               0x1e312200,     # fcmp s16,s17
               0x5400004c):    # b.gt +2               (none written or NaN: the game's own)
         emit(w)
-    emit(B(here(), DYN_GET)); emit(0x1e2e1000); emit(0xd65f03c0)   # b GetResolutionScale | fmov s0,#1.0; ret
-    put(DYN_CALL, [BL(DYN_CALL, s)], '[local render scale] the 3D at the full target size while scaled (no dynamic resolution)')
+    emit(B(here(), dg)); emit(0x1e2e1000); emit(0xd65f03c0)   # b GetResolutionScale | fmov s0,#1.0; ret
+    put(dc, [BL(dc, s)], '[local render scale] the 3D at the full target size while scaled (no dynamic resolution)')
 
     ctx.render_scale = 3   # the largest scale the stubs take (4800x2700)
 

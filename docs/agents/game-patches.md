@@ -720,7 +720,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 
 - **`game`**, rendering, at goal, judgement: render size from the host's render scale (local experiment). The 1600x900 docked size is a constant at fixed places of this build, each word checked before it is replaced; no build ID is asked for, but a build whose words differ gets no stub; a local experiment
 
-- **anchored frame step** (`structural`, `main` of builds without FRAME_STEP): render size from the host's render scale (local experiment): its image-anchored locator, its sites checked in each build's code; on the reviewed builds `+0xf4634`, `+0xf4d70`, `+0xf4d7c`, `+0x11dfe0`, `+0x11dff0`, `+0x1a5cc0`, `+0x1a5cc8`, `+0x3a49cc`, `+0x3c6384`, `+0x3c638c`, `+0x3c6508`, `+0x3c6510`, `+0x3c6f80`, `+0x3c6f88`, `+0xb30444`, `+0xb31628`, `+0xb3313c`, `+0xb4c59c`, `+0xbe5c94`, `+0xfb0e10` in it
+- **anchored frame step** (`structural`, `main` of builds without FRAME_STEP): render size from the host's render scale (local experiment): its image-anchored locator, its sites checked in each build's code; on the reviewed builds `+0xf33ec`, `+0xf3b28`, `+0xf3b34`, `+0x11cd98`, `+0x11cda8`, `+0x1a4a78`, `+0x1a4a80`, `+0x3a3784`, `+0x3c513c`, `+0x3c5144`, `+0x3c52c0`, `+0x3c52c8`, `+0x3c5d38`, `+0x3c5d40`, `+0xb2f1fc`, `+0xb303e0`, `+0xb31ef4`, `+0xb4b354`, `+0xbe4a4c`, `+0xfafbc8` in it
 
 ### Minecraft Dungeons II
 
@@ -1230,7 +1230,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 
 - **`game`**, rendering, at goal, judgement: render size from the host's render scale, 3840x2160 output and 3D canvas (local experiment). The view size function and the scene's target sizes at fixed places of this build, each word checked before it is replaced; no build ID is asked for, but a build whose words differ gets no stub; a local experiment
 
-- **anchored frame step** (`structural`, `main` of builds without FRAME_STEP): render size from the host's render scale (local experiment): its image-anchored locator, its sites checked in each build's code; on the reviewed builds `+0x8682b4`, `+0x868378`, `+0xd53b10`, `+0xd53b1c`, `+0xd53b2c`, `+0xd53b3c` in it
+- **anchored frame step** (`structural`, `main` of builds without FRAME_STEP): render size from the host's render scale (local experiment): its image-anchored locator, its sites checked in each build's code; on the reviewed builds `+0x0`, `+0xc4`, `+0x4eb85c`, `+0x4eb868`, `+0x4eb878`, `+0x4eb888` in it
 
 ### Tomodachi Life: Living the Dream
 
