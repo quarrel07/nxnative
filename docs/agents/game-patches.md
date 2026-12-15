@@ -37,6 +37,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 | Now → goal | Locator | Patch | Purpose | Status | Evidence | Games | Where | Why |
 |---|---|---|---|---|---|---|---|---|
+| `build` → `game` | `fixed` | scene drawn at 3840x2160 instead of 2560x1440 when docked at 4K (local) | rendering | gap | judgement | 1 | [Metroid Prime 4: Beyond – Nintendo Switch 2 Edition](../../dm/games/040019A01E2F2001/README.md) | the render size is a constant in a static initializer's table of this build, each word checked before it is replaced; other builds keep 2560x1440 |
 | `game` → `engine` | `structural` | SORA allocator reservation multiplier for the iPhone alias region | address space | blocked: sharing the cut requires checking the resulting address layout on other SORA titles | checked: 1st Chapter 1.0.0/1.0.6 and 2nd Chapter 1.0.0/1.0.4 match offline; 1.0.6 iPhone-layout boot on Mac; Asian 1.0.6.1 (01001E9023920000, main 6656ba1b…) Mac region check and iPhone 18 Pro Max playtest through Rolent and beyond (2026-12-02) | 2 | [Trails in the Sky 1st Chapter](../../dm/games/01002C9022770000/README.md); [Trails in the Sky 1st Chapter (Asia)](../../dm/games/01001E9023920000/README.md) | the import-anchored SORA initializer computes both the SDK reservation and its tail free range from this multiplier |
 | `game` → `engine` | `structural` | DXVK D3D11 feature-level predicates | runtime | blocked: only Trails from Zero 1.5.8 verified so far (1.0.2 predates this DXVK checker); moving to engine_patches.py requires checking another DXVK title | checked: disassembled the DXVK 1.9.1 feature checker and compared its requested and reported features for 1.5.8; 1.5.8 structural match and rewrite parity verified offline | 1 | [The Legend of Heroes: Trails from Zero](../../dm/games/01001920156C2000/README.md) | DXVK requests whole feature levels, including features absent from the Metal backend and unused on the checked route; structural matching skips unsupported predicates without hardcoding main offsets |
 | `game` → `engine` | `fingerprint` (2 fns, 2 variants) | Hedgehog Engine 2 texture mip unmap offsets | rendering | blocked: the tested Sonic Frontiers build lacks both instruction sequences | checked: both NVN unmap callers disassembled on Shadow v1.00 and v1.10 | 1 | [SONIC X SHADOW GENERATIONS](../../dm/games/01005EA01C0FC000/README.md) | the two engine functions supply page indices where NVN requires byte offsets |
@@ -57,7 +58,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 ## Fingerprint watch list
 
-High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patch groups across `dm/games/*/patches.py`, [sdk_patches.py](../../dm/tools/sdk_patches.py) and [engine_patches.py](../../dm/tools/engine_patches.py), sorted by functions × variants. Across all patch files: 6 `fixed` (`build`-bound) patches, 51 `fingerprint` / `fingerprint + find` groups (20 already carrying multiple variants), and 79 `structural` groups. These are not automatically wrong — a 1-function fingerprint on a finished game is fine — but high-fanout or actively updated titles here are the best candidates for structural locators.
+High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patch groups across `dm/games/*/patches.py`, [sdk_patches.py](../../dm/tools/sdk_patches.py) and [engine_patches.py](../../dm/tools/engine_patches.py), sorted by functions × variants. Across all patch files: 7 `fixed` (`build`-bound) patches, 51 `fingerprint` / `fingerprint + find` groups (20 already carrying multiple variants), and 79 `structural` groups. These are not automatically wrong — a 1-function fingerprint on a finished game is fine — but high-fanout or actively updated titles here are the best candidates for structural locators.
 
 | Locator | Functions | Variants | Patch | Where |
 |---|---:|---:|---|---|
@@ -106,6 +107,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 | [METAL GEAR SOLID: Peace Walker - Master Collection Version (Game)](#metal-gear-solid-peace-walker---master-collection-version-game) | 0 | 0 | 3 | 1 | 0 | `game` ×2 | `structural` |
 | [METAL GEAR SOLID: Peace Walker - Master Collection Version (Japan, Game)](#metal-gear-solid-peace-walker---master-collection-version-japan-game) | 0 | 0 | 3 | 1 | 0 | `game` ×2 | `structural` |
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 102 | 0 | 0 | `build` | `fixed` |
+| [Metroid Prime 4: Beyond – Nintendo Switch 2 Edition](#metroid-prime-4-beyond--nintendo-switch-2-edition) | 2 | 0 | 0 | 0 | 0 | `build` → `game` | `fixed` |
 | [Metroid Prime Remastered](#metroid-prime-remastered) | 0 | 0 | 20 | 0 | 0 | `game` | `structural` |
 | [Minecraft Dungeons II](#minecraft-dungeons-ii) | 0 | 0 | 2 | 0 | 0 | `game` ×2 | `structural` |
 | [NARUTO SHIPPUDEN™: Ultimate Ninja® STORM 3 Full Burst](#naruto-shippuden-ultimate-ninja-storm-3-full-burst) | 0 | 0 | 0 | 1 | 0 | `game` | `fingerprint` |
@@ -151,7 +153,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 | [The Legend of Heroes: Trails from Zero](#the-legend-of-heroes-trails-from-zero) | 0 | 0 | 0 | 1 | 0 | `game` → `engine` | `structural` |
 | [The Legend of Heroes: Trails into Reverie](#the-legend-of-heroes-trails-into-reverie) | 0 | 0 | 0 | 1 | 0 | `game` | `fingerprint` (2 variants) |
 | [The Legend of Zelda: Breath of the Wild](#the-legend-of-zelda-breath-of-the-wild) | 0 | 0 | 64 | 0 | 0 | `game` ×2, `build` → `game` | `structural`, `fingerprint + find` (16 fns), `fixed` |
-| [The Legend of Zelda: Link's Awakening](#the-legend-of-zelda-links-awakening) | 0 | 0 | 21 | 1 | 0 | `game`, `build` | `structural`, `fixed` |
+| [The Legend of Zelda: Link's Awakening](#the-legend-of-zelda-links-awakening) | 0 | 0 | 25 | 1 | 0 | `game`, `build` | `structural`, `fixed` |
 | [The Legend of Zelda: Ocarina of Time](#the-legend-of-zelda-ocarina-of-time) | 0 | 0 | 4 | 3 | 0 | `game` ×7 | `structural`, `fingerprint + find` (31 fns) |
 | [The Legend of Zelda: Tears of the Kingdom](#the-legend-of-zelda-tears-of-the-kingdom) | 0 | 0 | 18 | 0 | 0 | `game` ×2 | `fingerprint + find` (6 fns) |
 | [The Legend of Zelda: Tears of the Kingdom – Nintendo Switch 2 Edition](#the-legend-of-zelda-tears-of-the-kingdom--nintendo-switch-2-edition) | 0 | 0 | 6 | 0 | 0 | `game` | `structural` |
@@ -714,6 +716,16 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 
   - render scale stub (the launcher offers DM_RENDER_SCALE)
 
+### Metroid Prime 4: Beyond – Nintendo Switch 2 Edition
+
+[Metroid Prime 4: Beyond – Nintendo Switch 2 Edition](../../dm/games/040019A01E2F2001/README.md), `040019A01E2F2001`, [patches.py](../../dm/games/040019A01E2F2001/patches.py).
+
+- **`build` → `game`**, rendering, gap, judgement: scene drawn at 3840x2160 instead of 2560x1440 when docked at 4K (local). The render size is a constant in a static initializer's table of this build, each word checked before it is replaced; other builds keep 2560x1440
+
+- **1.1.0 `main`** `b4d29f87…` ([patches.py:10](../../dm/games/040019A01E2F2001/patches.py#L10))
+  - cut `+0xd6a210`: the 4K mode draws its scene at 3840x2160 instead of 2560x1440
+  - cut `+0xd6a220`: the 4K mode draws its scene at 3840x2160 instead of 2560x1440
+
 ### Metroid Prime Remastered
 
 [Metroid Prime Remastered](../../dm/games/010012101468C000/README.md), `010012101468C000`, [patches.py](../../dm/games/010012101468C000/patches.py).
@@ -1171,8 +1183,8 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 - **`game`**, race, at goal, checked: 1.0.0 (main+0x10ccfa0) and 1.1.0 (main+0x10cd070) structural match and rewrite parity offline; completion task race and release vtable in 1.1.0: PhysX completion task release. A lifetime race in the game's own completion task (its release slot serves this one vtable)
 - **`build`**, rendering, at goal, judgement: render size by the host render scale. Six 1920x1080 constants of this build; a local experiment, kept to the build it was checked on
 
-- **1.1.0 `main`** `909e904a…` ([patches.py:210](../../dm/games/01006BB00C6F0000/patches.py#L210))
-  <details><summary>21 frame-step sites</summary>
+- **1.1.0 `main`** `909e904a…` ([patches.py:241](../../dm/games/01006BB00C6F0000/patches.py#L241))
+  <details><summary>25 frame-step sites</summary>
 
   - frame step `+0xaa6c`: [local render scale] graphics heap (750 MB) grown by the render-target pool's growth
   - frame step `+0xaa9c`: [local render scale] render-target pool (424 MB) x the square of the host's render scale
@@ -1195,6 +1207,10 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
   - frame step `+0x101dbe0`: [local render scale] window texture size x the host's render scale
   - frame step `+0x10237d8`: [local render scale] docked crop x the host's render scale
   - frame step `+0x1023d5c`: [local render scale] docked 3D size (dynamic-resolution level) -> the scaled output size
+  - frame step `+0x10dc22c`: [local render scale] layout capture texture size x 1.5 x the host's render scale
+  - frame step `+0x1173bf8`: [local render scale] layout capture viewport x 1.5 x the host's render scale
+  - frame step `+0x1173c20`: [local render scale] layout capture scissor x 1.5 x the host's render scale
+  - frame step `+0x1173c30`: [local render scale] layout capture kept size x 1.5 x the host's render scale
 
   </details>
 

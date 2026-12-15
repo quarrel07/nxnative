@@ -165,6 +165,37 @@ def render_size(ctx):
                   emit(0xf90017e8),                                        # str x8,[sp,#0x28]
                   emit(0x2a0903e8), emit(0xaa098108)))                     # mov w8,w9; orr x8,x8,x9,lsl #32: the scissor
 
+    # Layout capture targets. The menus draw their layouts (nn::ui2d) in a 1280x720 coordinate space straight into the output, but panes that
+    # capture (the map's place names 330x64 and masks 394x128, the item screen's masks 156x156 and 236x108, labels 172x44, the menu backdrop
+    # 92x92: DM_NVN_SIZECALL and pass dumps, 2.0 run) are first drawn offscreen at their size in those units and then stretched onto the
+    # output (x3 at a scale of 2.0), so the place names were soft. ui2d's render-target setup main+0x1173ae0 takes one size (TextureInfo x19
+    # +0x14/+0x18): the game's callback main+0x10dc1c0 makes the texture from a copy of it (sp+0x24/+0x28), the setup makes the viewport
+    # (floats sp+0x48/+0x4c) and the scissor (sp+0x8/+0xc) from it and keeps it at +0x10/+0x12, which the copy of each color capture into
+    # the pane's own texture (main+0x11568b4, every frame) reads as its size. Above a scale of 1.0 all four are x 1.5 (1920/1280) x the host's
+    # render scale, rounded to a multiple of 4 (2.0: 330x64 -> 992x192), so a capture has the output's pixels and its pane maps the same layout
+    # size onto it. A capture above 0x90000 pixels (only the map's 1280x720 explored-area mask, whose edge is soft by design and which goes
+    # through the game's pooled path at main+0x10dc2f4) keeps the game's size.
+    def ui_scale(d):   # as scale(d), x 1.5 (fmov s16,#0.375 in place of #0.25)
+        emit(ADRP(17, here(), ctx.state))
+        for w in (0xbd401230, 0x1e2e1011, 0x1e312200, 0x540000ed, 0x1e230011 | d << 5, 0x1e300a31,
+                  0x1e2b1010,                 # fmov s16,#0.375
+                  0x1e300a31, 0x1e200220 | d, 0x531e7400 | d << 5 | d):
+            emit(w)
+
+    def capture(load, stores):   # unless above 0x90000 pixels: w9, w10 = the requested size, scaled and stored; w11, x16, x17, s16, s17, flags
+        emit(load); emit(0x1b0a7d2b); emit(0x7142417f)              # mul w11,w9,w10; cmp w11,#0x90,lsl #12
+        emit(0x54000008 | (1 + 22 + len(stores)) << 5)              # b.hi past the stores
+        ui_scale(9); ui_scale(10); [emit(w) for w in stores]
+    stub(0x10dc22c, [0xf94006c1, 0x910023e0], 0x10dc234, 'layout capture texture size x 1.5 x the host\'s render scale',
+         lambda: (capture(0x2944abe9, [0x2904abe9]), emit(0xf94006c1), emit(0x910023e0)))   # ldp/stp w9,w10,[sp,#0x24]; then ldr x1,[x22,#8]; add x0,sp,#8
+    stub(0x1173bf8, [0xbd004fe0], 0x1173bfc, 'layout capture viewport x 1.5 x the host\'s render scale',
+         lambda: (emit(0xbd004fe0), capture(0x2942aa69, [0x1e230120, 0xbd004be0, 0x1e230140, 0xbd004fe0])))   # ucvtf s0,w9/w10; str s0,[sp,#0x48/#0x4c]
+    stub(0x1173c20, [0xb9000fe9], 0x1173c24, 'layout capture scissor x 1.5 x the host\'s render scale',
+         lambda: (emit(0xb9000fe9), capture(0x2942aa69, [0x29012be9])))   # stp w9,w10,[sp,#8]
+    # the size the target keeps (+0x10/+0x12), which its copy into the pane's texture (main+0x11568b4) and other users read as its size
+    stub(0x1173c30, [0x2942a668], 0x1173c34, 'layout capture kept size x 1.5 x the host\'s render scale',
+         lambda: (capture(0x2942aa69, [0x2a0903e8, 0x2a0a03e9, 0x14000002]), emit(0x2942a668)))   # mov w8,w9; mov w9,w10; skip the game's ldp w8,w9
+
     # The render targets' memory pool. The game makes one pool of 0x1a800000 bytes (424 MB, flags 0xa1; main+0xaa9c in the graphics setup at
     # main+0xaa40) and places its render targets in it itself. Sized for 1920x1080: with the docked size scaled, the targets overlap (on the title the
     # bloom passes sample their own targets: the "Press L+R" logo comes out see-through and the copyright line is lost). The pool grows with the square
