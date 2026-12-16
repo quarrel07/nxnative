@@ -12,6 +12,19 @@ from nso_match import MatchError
 import struct
 
 view, dyn = 0x8682b4, 0x868378   # 1.4.3 (v0)
+# [local] Frame step, as the Switch 1 profile's (0100F2C0115B6000) for 1.4.x: the game's frame-rate function (1.4.3 main+0x2c1e114, called only from the frame function main+0x2c1dc98,
+# the one caller of nn::oe::TryPopNotificationMessage) picks a present interval between [timing +0] and [timing +4] from the frame work and GPU times and stores 60 / interval at
+# timing +0x50, which the game's two readers (main+0x2c1dcd8, main+0x35842c) turn into its step. Switch 2's timing object sits at +0x250 of the frame object (Switch 1: +0x200).
+# With a host target (DM_FPS_TARGET 30 or 60, state +0) and a step decided (state +0x20, whole vsyncs) the function stores 60 / step and returns; target 0, or no step decided yet,
+# runs the game's own logic. Whole steps only: the integer readers need no change.
+step, step_site, step_epilogue = 0x2c1e114, 0x2c1e130, 0x2c1e220
+step_expect = {step_site: '39416009',          # ldrb w9,[x0,#0x58]
+               step_epilogue: 'a9454ff4',      # ldp x20,x19,[sp,#0x50]
+               step_epilogue + 0x10: '910183ff',   # add sp,sp,#0x60
+               step_epilogue + 0x14: 'd65f0fff',   # retab
+               0x2c1dcd4: '94000110',          # bl step (the frame function's only call of it)
+               0x2c1dcd8: 'bd42a260',          # ldr s0,[x19,#0x2a0]  integer fps (timing +0x50)
+               0x2c1e1ec: 'b9005282'}          # str w2,[x20,#0x50]   60 / interval
 # [local 4K output experiment] The scene's two screen-sized targets, set in one block of the scene app's init (1.4.3 main+0xd53b10), as in Ocarina of Time's
 # profile (scene app init +0x164..+0x174): +0xb68 the output (2560x1440, which the swapchain's 3840x2160 is cropped to) and +0xb70 the 3D canvas (1920x1080).
 # Both become 3840x2160.
@@ -44,6 +57,8 @@ def locate(module):
         if got != words: raise MatchError(f'view render size at {at:#x} reads {" ".join(got)}')
     for off, w in out_expect.items():
         if f'{_word(img, out + off):08x}' != w: raise MatchError(f'scene output size at {out + off:#x} reads {_word(img, out + off):08x}')
+    for at, w in step_expect.items():
+        if f'{_word(img, at):08x}' != w: raise MatchError(f'frame step at {at:#x} reads {_word(img, at):08x}')
     return view, 'v0'
 
 
@@ -83,6 +98,29 @@ def render_size(ctx):
     emit(B(here(), dy + 4))
     put(dy, [B(dy, s)], '[local render scale] dynamic resolution only at render scale 1.0')
 
+    # frame step: replaces ldrb w9,[x0,#0x58], the first instruction after the prologue (x16, x4, x5, w2 and s0 are not live there: the function takes x0 and x1)
+    st, sp_, ep = step + o, step_site + o, step_epilogue + o
+    site(sp_, _le([step_expect[step_site]]))
+    s = here(); emit(ADRP(16, s, ctx.state))
+    body = [0xbd400200,    # ldr s0,[x16]           target fps
+            0x1e202008,    # fcmp s0,#0.0
+            None,          # b.eq off               target 0: the game's own logic
+            0xb9402202,    # ldr w2,[x16,#0x20]     step in vsyncs
+            None,          # cbz w2,off             not decided yet: the game's own logic
+            0x52800785,    # mov w5,#60
+            0x1ac208a5,    # udiv w5,w5,w2
+            0xb9005005,    # str w5,[x0,#0x50]      integer fps = 60 / step
+            0xf9401a04,    # ldr x4,[x16,#0x30]
+            0x8b224084,    # add x4,x4,w2,uxtw
+            0xf9001a04]    # str x4,[x16,#0x30]     vsyncs stepped
+    off_i = len(body) + 1   # after the body and the branch to the epilogue
+    body[2] = 0x54000000 | ((off_i - 2) << 5)          # b.eq off
+    body[4] = 0x34000002 | ((off_i - 4) << 5)          # cbz w2,off
+    for w in body: emit(w)
+    emit(B(here(), ep))                                # the game's epilogue
+    emit(0x39416009); emit(B(here(), sp_ + 4))         # off: ldrb w9,[x0,#0x58]; back
+    put(sp_, [B(sp_, s)], '[local] frame step from the host in whole vsyncs (state page target fps; 0 = the game\'s own interval logic)')
+
     for off, w in out_expect.items():
         site(ou + off, _le([w]))
         put(ou + off, [out_new[off]], '[local 4K output experiment] scene output and 3D canvas 3840x2160')
@@ -91,7 +129,7 @@ def render_size(ctx):
 
 
 MATCH_FRAME_STEP = {'main': [
-    {'name': 'render size from the host\'s render scale (local experiment)', 'locate': locate, 'stub': render_size, 'reviewed': ['v0']},
+    {'name': 'render size and frame step (local)', 'locate': locate, 'stub': render_size, 'reviewed': ['v0']},
 ]}
 
 # How general each patch is and could be (dm/tools/docs_patches.py "Binding", listed in docs/agents/game-patches.md)
