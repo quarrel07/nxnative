@@ -225,6 +225,15 @@ def render_size(ctx):
     site(0x101d8cc, _le([0xb9801a81]))   # ldrsw x1,[x20,#0x18]
     put(0x101d8cc, [0xf9400e81], '[local render scale] render-target pool size read whole (ldr x1), not as a signed 32-bit number')
 
+    # Room for that growth in the application pool. nninitStartup (main+0x1bb10) sizes the game's heap as the whole free pool (QueryMemoryInfo's
+    # total - used, rounded down to 2 MB), so nothing is left for the graphics heap's growth, which the SDK maps into the alias region
+    # (MapPhysicalMemory). Since the host enforces Horizon's pool limit for every game, scales above 1.0 stopped at startup with ResultLimitReached.
+    # game.tsv's app_pool is the Switch's 0xCD500000 + 0x114600000, the whole graphics heap at the largest scale (a 4 GB render-target pool and the
+    # heap's other 0x14580000, 4.30 GB at 3.1; room for only the growth, 0xE5800000, still refused the 3.98 GB pool at 3.1). The heap is made
+    # 0x114600000 smaller than the free pool, so it keeps the Switch's size (3.14 GB) at every scale and the graphics heap fits beside it.
+    stub(0x1bb34, [0x926ba900], 0x1bb38, 'heap keeps the Switch\'s size: the pool\'s room for the graphics heap (0x114600000) is left out of it',
+         lambda: (emit(0xd2a28c10), emit(0xf2c00030), emit(0xcb100108), emit(0x926ba900)))   # mov x16,#0x114600000; sub x8,x8,x16; and x0,x8,#~0x1fffff
+
     # The frame pacer. Every frame main+0xca44 sets the game's frame step (+0x4e0/+0x4e1 of its frame object) to the vsyncs the last frame took,
     # minus one only once that frame's CPU time is under 13.33 ms and its GPU time under 14.17 ms (main+0xcecc, main+0xcefc), clamped between the
     # scene's floor (+0x4e2, main+0x858250) and a ceiling (+0x4e3, 1 in play, main+0x85820c). The game advances by that step, so it keeps real time

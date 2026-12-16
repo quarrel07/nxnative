@@ -30,7 +30,8 @@ zip_store	.bfres:.bfstm:.bfsar:.webm:.metallib
 mem_reserve	0x100000000
 mem_alias	0x10000000
 mem_stack	0x10000000
-app_pool	0xCD500000
+# The Switch's pool (0xCD500000) + room for the local render scale's graphics heap (0x114600000, patches.py nninitStartup)
+app_pool	0x1E1B00000
 
 # ---- Shader split (shader_split.py) ----
 shader_groups	/region_common/shader/=shader /region_common/effect/=effect /ui/=layout
