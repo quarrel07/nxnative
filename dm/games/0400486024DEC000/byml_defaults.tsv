@@ -1,5 +1,5 @@
 # The heap table (sizes in KB): the render-target heap raised from the game's 305 MB to 1.19 GB, its parent Graphics by the same amount; the pool (game.tsv) makes room.
-# Render scale 3.0 ran on it (M4 Max, 2026-12-16: a copy of a save, 170 s, no crash). A size of 2 GB or more crashed the game at its start (likely a byte count kept in 32 bits)
+# The game sizes its read buffer from the zstd frame's content size, so the packer keeps it (without it the game crashed at start, 2026-12-16). A size of 2 GB or more crashed the game at its start (likely a byte count kept in 32 bits)
 System/HeapSize/Product.Nin_Ounce_NVN2.HeapDef.byml.zs
 Heaps/DynamicTextureAllocatorMem/Size	312320	1249280
 Heaps/Graphics/Size	861184	1798144

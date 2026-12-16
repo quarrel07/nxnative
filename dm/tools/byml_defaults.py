@@ -72,4 +72,6 @@ def apply(data, settings):
     doc = bytes(doc)
     if not packed: return doc
     if doc == subprocess.run(['zstd', '-d', '-c', '-q'], input=data, capture_output=True, check=True).stdout: return data   # nothing changed: the game's own bytes
-    return subprocess.run(['zstd', '-19', '-c', '-q'], input=doc, capture_output=True, check=True).stdout
+    # Keep the frame's content size (Ocarina of Time sizes its buffer from it and crashed at start without it) and the game's checksum choice
+    check = '--check' if data[4] & 4 else '--no-check'
+    return subprocess.run(['zstd', '-19', '-c', '-q', check, f'--stream-size={len(doc)}'], input=doc, capture_output=True, check=True).stdout

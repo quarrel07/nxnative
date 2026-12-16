@@ -640,6 +640,16 @@ class BymlDefaults(unittest.TestCase):
             self.assertEqual(self.unzs((nsp.rfs.source(root) / self.path).read_bytes()), stock)
             self.assertEqual(nsp.packed_romfs(root, root, self.title), packed)   # reused
 
+    def test_frame_keeps_content_size_and_checksum_choice(self):
+        stock = byml({'DynamicTextureAllocatorMem': 212992, 'Graphics': 403456})
+        rules = [(self.path,), ('Heaps/Graphics/Size', '403456', '403457')]
+        for check in ('--no-check', '--check'):
+            original = nsp.subprocess.run(['zstd', '-c', '-q', check, f'--stream-size={len(stock)}'], input=stock, capture_output=True, check=True).stdout
+            out = nsp.byml_defaults.apply(original, rules)
+            self.assertTrue(out[4] & 0xC0 or out[4] & 0x20, 'frame content size missing')
+            self.assertEqual(bool(out[4] & 4), check == '--check')
+            self.assertEqual(self.unzs(out), byml({'DynamicTextureAllocatorMem': 212992, 'Graphics': 403457}))
+
     def test_unexpected_value_keeps_the_original_image(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
