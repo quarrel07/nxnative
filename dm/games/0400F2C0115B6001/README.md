@@ -17,6 +17,13 @@ Version 1.4.3, SDK 20.5.22 (an `sdk` built for the Switch 2). Nintendo EPD's eng
 
 The game sets present interval 1 itself, so it presents at 60 Hz with no frame-step patch. The Switch 1 version's [frame step](../0100F2C0115B6000/README.md#frame-rate) is not used. Whether its `MATCH_FRAME_STEP` locator would match this `main` was not checked. Measured frame rates are under [Testing](#testing). On an Apple M2 Pro the movie's 15 dispatches, as translated shaders, take about 60 ms of GPU a frame and the cutscene plays at about 16 pictures a second. Its movie network is `nn::ndve`'s second model, which the host runs ([The NDVE movie network by the host](../../../docs/reference/shaders.md#the-ndve-movie-network-by-the-host)): 23.7 ms of GPU a frame, the movie's 30 pictures a second.
 
+## Resolution (local experiment)
+
+- **Sizes:** with the local 3840x2160 canvas, the view size function (`main+0x868214`) gives the scene targets 2560x1440 × `DM_RENDER_SCALE` (view scale 2/3 of the canvas): 3328x1864 at 1.3. The game draws only part of each target. The drawn size comes from the scene's dynamic resolution: `main+0x2da270` copies it each frame from a rect the game keeps per view (`main+0x2e0618` converts it to whole pixels). At 1.3 it moved between 1928x1080 and 3328x1864 and stayed mostly at 1928x1080 (watch on that size, 2026-12-15). At 1.0 it drew 1600x896 of 2560x1440.
+- **What drives it:** the GPU time the game reads from its timestamp reports. With `DM_NVN_GPU_TS=submission` (all reports in a submission share one time) it drew the full 3328x1864 at 1.3, and the frame time was steadier than with the default segment times: p95 17.5–17.7 ms against 21.6–25.6 ms, p50 16.6 ms in both (M4 Max, from frame 6600). So the default timestamps make the game read its GPU work as longer than its budget. Why is not found.
+- **Not it:** the Switch 1 version's dynamic multiplier in the view size function (`[x7]` entries of 0x588 bytes, factor at +0x28) is off in this version (flag +0x1c bit 0 clear), so the local "dynamic resolution only at 1.0" stub never runs.
+- **Open:** the measurements at 1.0 and 1.5 with full-size drawing ran while another job kept the Mac at about 50% idle, and both held 30 fps even at 1.0. They need a rerun on an idle Mac.
+
 ## Files and shaders
 
 - The shader split finds 56,834 shaders. With chain `3d18ff34249f` the build translated 56,644 and lost none without a failure. 190 failed:
