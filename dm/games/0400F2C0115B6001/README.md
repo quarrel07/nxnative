@@ -30,7 +30,16 @@ The game sets present interval 1 itself, so it presents at 60 Hz with no frame-s
   | 1.3 | 3328x1864 | 10.8 / 11.1 ms | 60 fps to frame 8700, then p95 33–34 ms |
   | 1.5 | 3840x2160 | 13.5 / 14.0 ms | 30 fps throughout, from the title on |
 
-- **The 30 fps steps are the game's own:** it sets present interval 2 itself (`main+0x2c1e2a8`), 10 times at 1.0, 9 at 1.3 and 3 at 1.5, where it stayed at 2. At 1.5 the GPU's 13.5 ms is under a 60 Hz frame, so what the game decides from is not found yet.
+- **The 30 fps steps are the game's own:** it sets present interval 2 itself (`main+0x2c1e2a8`), 10 times at 1.0, 9 at 1.3 and 3 at 1.5, where it stayed at 2.
+- **What it decides from:** `main+0x2c1e114` turns two times into frames at 60 Hz (×60 / the 31.25 MHz tick, plus margins 0.05 and 0.02), takes the larger, and steps to interval 2 when that reaches one frame. Both are written at `main+0x2c1dfc0`: `[obj+0x130]` is the main thread's frame work up to its end-of-frame calls (`main+0x395478`), and `[obj+0x138]` is the time until its wait on the GPU returns.
+- **The frame work includes a GPU wait.** Every frame the main thread waits (nvnSyncWait) on the fence of the submission it just made, as Breath of the Wild does, so the GPU time lands in the frame work. Measured with `DM_NVN_WAITS=1` and probes at `main+0x2c1dfc4`:
+
+  | Render scale | Frame work (game's own) | Of it, waiting for the GPU | GPU busy |
+  |---|---|---|---|
+  | 1.0 | 12.8 ms | 4.0 ms | 9.4 ms |
+  | 1.5 | 17.4 ms | 9.3 ms | 13.5 ms |
+
+  The host's submit (translation, about 6 ms) already overlaps the GPU through segmented submission, so at 1.5 the frame is GPU-bound in a serial chain: about 2 ms of game work, then the GPU's 13.5 ms with the submit inside it, then the next frame. 17.4 ms is over the 16.7 ms frame, so the step to 30 is the game's true reading, and lifting the rule would only give an uneven frame rate. 60 at 1.5 needs the GPU time per frame down by about 1–2 ms.
 
 ## Files and shaders
 
