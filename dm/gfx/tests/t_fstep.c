@@ -827,6 +827,8 @@ int main(void) {
               "  cap at 40: 40 normally, 30 for a 30 fps movie or thermal cap, 60 for a 60 fps movie");
         check(nvn_fstep_cap(0, 0, 0) == 0 && nvn_fstep_cap(30, 60, 0) == 60 && nvn_fstep_cap(30, 60, 1) == 30,
               "  cap at 0 / 30: target 0 stays off; 60 fps movie overrides 30 unless thermally capped");
+        check(nvn_fstep_cap(120, 0, 0) == 120 && nvn_fstep_cap(60, 0, 0) == 60 && nvn_fstep_cap(120, 60, 0) == 60 && nvn_fstep_cap(120, 0, 1) == 30,
+              "  cap at 120: 120 normally, 60 for a 60 fps movie, 30 under the thermal cap; 60 stays 60");
     }
     {   // 40 fps: kmin 3, kmax 4 (hle_nvn.c fstep_tick). Frames that fit hold 3 ticks (25 ms) and step 3: game time = real time
         sim m = {0}; m.s.t120 = 1; m.s.per_vsync = 2;

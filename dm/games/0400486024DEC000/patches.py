@@ -29,6 +29,20 @@ frame_ratio = (   # after the ADRP of the state page into x16; the ADRP into x17
     0x1e230200,   # ucvtf s0,w16
     0x1e201908,   # fdiv s8,s8,s0          / the unit
     0x1e201828)   # orig: fdiv s8,s1,s0
+# The whole frames of 1/60 s (at base 60) the game's time crossed this frame, for the game's readers that take the ratio as a whole count (truncating it: at 0.5, 120 fps,
+# they would count nothing, and at 1.5, 40 fps, one where 1.5 passed). Both paths of the stub end here: +0x280 keeps the fraction the frames have not yet made whole, +0x284 the
+# whole frames this frame (1 every frame at 60 fps, alternately 0 and 1 at 120, 1 and 2 at 40). x16 is the state page; s0, x16 and x17 are free, s8 is the ratio, kept
+whole_frames = (
+    0xbd428200,   # ldr s0,[x16,#0x280]     fraction carried
+    0x1e282800,   # fadd s0,s0,s8
+    0x1e260111,   # fmov w17,s8             the ratio, kept
+    0x1e254008,   # frintm s8,s0            whole frames
+    0x1e283800,   # fsub s0,s0,s8
+    0xbd028200,   # str s0,[x16,#0x280]
+    0x1e204100,   # fmov s0,s8
+    0x1e270228,   # fmov s8,w17             the ratio back
+    0x1e380011,   # fcvtzs w17,s0
+    0xb9028611)   # str w17,[x16,#0x284]
 def frame_step_at(ctx, at, rs=None):   # rs: optional render-scale override (frame_step reads ctx.found when anchored)
     here, emit, fs_site, fs_put, FS_STATE_OFF, base = ctx.here, ctx.emit, ctx.site, ctx.put, ctx.state, ctx.base
     site = base + at
@@ -37,8 +51,11 @@ def frame_step_at(ctx, at, rs=None):   # rs: optional render-scale override (fra
     for w in frame_ratio[:7]: emit(w)
     emit(ADRP(17, here(), FS_STATE_OFF))
     for w in frame_ratio[7:14]: emit(w)
+    emit(B(here(), here() + 8))   # over the game's own division (the cbz targets above) to the tail
+    emit(frame_ratio[14])         # orig: fdiv s8,s1,s0, on into the tail
+    emit(ADRP(16, here(), FS_STATE_OFF))   # both paths: the whole frames the ratio crossed (+0x284), then back
+    for w in whole_frames: emit(w)
     emit(B(here(), site + 4))
-    emit(frame_ratio[14]); emit(B(here(), site + 4))   # orig: fdiv s8,s1,s0; back
     fs_put(site, [B(site, start)], 'frame ratio: the host\'s step × base rate / its unit (state +0x38: 120 = ticks of 1/120 s, else 60) instead of base rate / the game\'s frame rate (state page target fps; 0 = the game\'s ratio)')
     ctx.capabilities.add('FRAME_STEP_120')   # takes its step in ticks of 1/120 s: the loader writes 120 at +0x38, and 40 fps (3 ticks) is offered
     dynamic_resolution(ctx)
@@ -1029,6 +1046,23 @@ def _locate_movie_frame(module):
         raise MatchError(f'{len(hits)} movie draw frame-increment sites match (need 2 distinct draws sharing their player query)')
     return [(s, [cut]) for s, _, cut in sorted(hits)]
 
+
+# Two readers of the ratio take it as a whole count. On 1.1.1 (v131072): a counter at +0x360 that moves toward its target at +0x35c by max(1, distance / 50) × the ratio,
+# truncated (main+0xa682c0: fmul s0,s0,s1; fcvtzs w12,s0 at +0x3c), and a count at [x19, x20] that adds the ratio truncated (main+0x329340c: fcvtzu w8,s0 at +4). At a ratio of
+# 0.5 (120 fps) both added nothing, and at 1.5 (40 fps) one where 1.5 passed (the counter at 2/3 of its speed). Both take the whole frames the stub publishes (+0x284) in place of
+# the truncated ratio: the same at 60 and 30 fps, and the same count over time at every rate. s0 keeps the value it had (the ratio, or ratio × the step); x16 is free there.
+def ratio_readers(ctx):
+    here, emit, site, put, state = ctx.here, ctx.emit, ctx.site, ctx.put, ctx.state
+    a = 0xa682fc
+    site(a, '0008211e0c00381e')   # fmul s0,s0,s1; fcvtzs w12,s0
+    s = here(); emit(0x1e210800); emit(ADRP(16, here(), state)); emit(0xb9428610); emit(0x1b107d8c); emit(B(here(), a + 8))   # fmul s0,s0,s1; adrp x16; ldr w16,[x16,#0x284]; mul w12,w12,w16
+    put(a, [B(a, s), 0xd503201f], 'counter toward its target: max(1, distance / 50) x the whole frames the game\'s time crossed (state +0x284), not x the ratio truncated')
+    b = 0x329340c
+    site(b, '001140bd0800391e')   # ldr s0,[x8,#0x10]; fcvtzu w8,s0
+    s = here(); emit(0xbd401100); emit(ADRP(8, here(), state)); emit(0xb9428508); emit(B(here(), b + 8))   # ldr s0,[x8,#0x10]; adrp x8; ldr w8,[x8,#0x284]
+    put(b, [B(b, s), 0xd503201f], 'count: adds the whole frames the game\'s time crossed (state +0x284), not the ratio truncated')
+
+STUBS = {'e0f3ccfaf50065ae4ea01eb5aeb13b1a': ratio_readers}   # 1.1.1 (v131072)
 
 MATCH_CUTS = {'main': [
     {'name': movie_pictures, 'locate': _locate_movie_pictures},

@@ -85,7 +85,7 @@ class FrameRatioStub(unittest.TestCase):
         return from32(regs[3])
 
     def setUp(self):
-        self.state32(0, f32(60.0)); self.state32(0x20, 0); self.state32(0x38, 0); self.stepped(0)
+        self.state32(0, f32(60.0)); self.state32(0x20, 0); self.state32(0x38, 0); self.state32(0x280, 0); self.stepped(0)
 
     def test_declares_the_tick_unit(self):
         self.assertIn('FRAME_STEP_120', self.ctx.capabilities)
@@ -108,6 +108,17 @@ class FrameRatioStub(unittest.TestCase):
             self.assertEqual(self.ratio(60.0), at60)
             self.assertEqual(self.ratio(30.0), at60 / 2)
         self.assertEqual(self.stepped(), 2 * (1 + 2 + 3))
+
+    def test_whole_frames(self):   # +0x284: the whole 1/60 s frames the game's time crossed, for the readers that count the ratio as a whole number; +0x280 carries the rest
+        self.state32(0x38, 120)
+        for ticks, want in ((1, [0, 1, 0, 1, 0, 1]), (2, [1] * 6), (3, [1, 2, 1, 2, 1, 2]), (4, [2] * 6)):   # 120 / 60 / 40 / 30 fps
+            self.state32(0x20, ticks); self.state32(0x280, 0)
+            got = []
+            for _ in want: self.ratio(60.0); got.append(self.state32(0x284))
+            self.assertEqual(got, want, f'{ticks} ticks')
+            self.assertEqual(sum(got), ticks * len(want) // 2, 'the same count over time as 60 fps')
+        self.state32(0x20, 1); self.state32(0x280, 0)
+        self.assertEqual(self.ratio(60.0), 0.5, 'the ratio is kept')
 
     def test_the_games_own_division(self):
         self.state32(0x38, 120)

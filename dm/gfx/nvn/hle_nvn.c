@@ -3583,7 +3583,7 @@ static int thermal_capped(void) {
 // A game may step by its target whatever the frames really take (Fire Emblem Fortune's Weave: 60.0 / target a frame), so a target of 120 at 70 frames a second is a game at 58% speed, and
 // on a 60 Hz screen at half speed: late frames step the hold up (nvn_fstep.h), the target follows the hold, and the game's step stays what the screen shows. The cap is 60 on a screen
 // below 120 Hz, while a movie plays (its pictures are paced for the Switch's 30 and 60) and under the thermal cap. No window (headless): nothing limits the rate but the pacer's clock.
-// A game with a frame step state page is out: its stubs hand the game whole vsyncs of 1/60 s
+// A game with a frame step state page is out: its stubs hand the game whole vsyncs of 1/60 s (a page in ticks of 1/120 s takes 120 through its frame step instead: fps_step_cap)
 // A game whose present interval is its only limit needs no limiter: display mode (present_interval display) declares that it steps by the time that passed (fps_present_cap below), so
 // there the holds pace the screen alone and there is no target to write (TowerFall: MonoGame with its fixed time step off, 120 and 60 at the same game time)
 static int display_mode(void);
@@ -3594,7 +3594,7 @@ static int fps_high(void) {
     if (v < 0) {
         const char *e = getenv("DM_FPS_TARGET"); int t = e ? atoi(e) : DM_GAME_FPS_TARGET;
         v = t == 120 && DM_GAME_FPS_MAX >= 120 && !dm_fps_state && (dm_fps_lock_engine() || display_mode());
-        if (t == 120 && DM_GAME_FPS_MAX >= 120 && !v) LOG("[RED] [nvn] 120 fps: this main has %s, so it runs at 60", dm_fps_state ? "a frame step in whole vsyncs" : "no engine frame limit the host writes, and display mode is off");
+        if (t == 120 && DM_GAME_FPS_MAX >= 120 && !v && !nvn_fstep_t120(dm_fps_state)) LOG("[RED] [nvn] 120 fps: this main has %s, so it runs at 60", dm_fps_state ? "a frame step in whole vsyncs" : "no engine frame limit the host writes, and display mode is off");
         __atomic_store_n(&g_fps_high, v, __ATOMIC_RELAXED);
     }
     return v;
@@ -3617,6 +3617,8 @@ static void high_cap_tick(void) {
 // would be 1 or 2 refreshes, 16.7 or 33.3 ms). Elsewhere the cap is 30, with a line. No window (headless): the pacer's clock holds 25 ms. Uses front_screen_capable_fps() so a
 // Mac ProMotion screen temporarily switched to fixed 60 Hz by front_screen_match during a movie still returns to 40 fps afterwards. Checks Low Power Mode first because iOS
 // front_screen_max_fps() already clamps ProMotion to 60 Hz in Low Power Mode
+// 120 fps (a target of 120 in such a page): hold 1 is one tick, and the hold rises a tick at a time when frames run late (60, 40, 30 ... fps), so the rate is what the
+// GPU holds, up to the screen's. It needs the same screen as 40 (a 120 Hz link); elsewhere the cap is 60
 static const char *fps40_refused(void) {
     if (!fstep_t120()) return "this build's frame step takes whole vsyncs of 1/60 s only";
     if (!mtl_has_window()) return NULL;
@@ -3635,10 +3637,10 @@ static int fps_step_cap(void) {
     // Movies and a 30 fps target still need thermal samples: heat must reset the
     // calm interval, and cooling during those caps counts towards recovery.
     int c = nvn_fstep_cap(t, dm_movie_hz(), thermal_capped());   // a movie: its player takes a picture per game frame, so the step follows its pictures whatever the target, the thermal cap aside (hle_movie.c dm_movie_hz)
-    if (c == 40) {
+    if (c == 40 || c == 120) {
         const char *why = fps40_refused(); static _Atomic(const char *) why_was;
-        if (why != atomic_exchange(&why_was, why) && why) LOG("[nvn] 40 fps: %s, so the frame step holds 30", why);
-        if (why) c = 30;
+        if (why != atomic_exchange(&why_was, why) && why) LOG("[nvn] %d fps: %s, so the frame step holds %d", c, why, c == 40 ? 30 : 60);
+        if (why) c = c == 40 ? 30 : 60;
     }
     if (c > 30 && !dm_movie_hz() && mtl_has_window()) {
         int hz = front_screen_max_fps();
