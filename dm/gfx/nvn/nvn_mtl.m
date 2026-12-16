@@ -15628,8 +15628,8 @@ static void order_note(NvProg *pr) {   // after each draw of the pass: does it r
 // 3. A game barrier after fragment-stage shader writes keeps the pass while every write so far went to a storage buffer the host can name (g_swr): the pass ends at the first later draw
 //    that binds memory overlapping one of those ranges in any way (swr_touches), and at anything the check cannot see. Tears of the Kingdom's material and tree shaders store a constant
 //    per-object flag into a storage buffer and the game puts ORDER_FRAGMENTS | INVALIDATE_TEXTURE between such draws: ending the pass at each one stored and reloaded its 4K G-buffer about
-//    20 times a frame (3.5 GB at render scale 1.5) and held it at 30 fps. No later draw in those passes reads the flags. DM_NVN_SWRITE_KEEP=0 ends the pass at each such barrier, as before
-static int swr_keep_on(void) { static int m = -1; if (m < 0) { m = sw_mode("DM_NVN_SWRITE_KEEP", 1); if (!m) MLOG("DM_NVN_SWRITE_KEEP=0: a game barrier after shader writes ends the draw pass"); } return sw_on(m); }
+//    20 times a frame (3.5 GB at render scale 1.5) and held it at 30 fps. No later draw in those passes reads the flags. Off unless DM_NVN_SWRITE_KEEP=1 (in a game's env.txt): measured on that game only
+static int swr_keep_on(void) { static int m = -1; if (m < 0) { m = sw_mode("DM_NVN_SWRITE_KEEP", 0); if (m) MLOG("DM_NVN_SWRITE_KEEP: a game barrier after storage-buffer shader writes keeps the draw pass (tested on Tears of the Kingdom only)"); } return sw_on(m); }
 static int vbar_pass_on(void) { static int m = -1; if (m < 0) { m = sw_mode("DM_NVN_VBAR_PASS", 1); if (!m) MLOG("DM_NVN_VBAR_PASS=0: a game barrier after vertex-stage shader writes ends the draw pass"); } return sw_on(m); }
 static void order_draw(NvProg *pr, int merged) {   // merged: a slice-merged, task/mesh or deferred pass
     int w = g_enc ? prog_swrites(pr) : 0;
