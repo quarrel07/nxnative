@@ -506,9 +506,12 @@ def screen_shape(ctx):
     ctx.capabilities.add('SCREEN_ASPECT')
 
 
-# Under a host render scale below 1.0 (state +0x10, float bits in 1..0x3f7fffff), return level 0 (the game's full size, which render_scale then multiplies) so
-# DM_DYNAMIC_RESOLUTION=1 does not fight DM_RENDER_SCALE. Self-contained (no jump into drs_controller), emitted only when render_scale also matches
+# With DM_DYNAMIC_RESOLUTION off (state +0x40 0) and a host render scale other than 1.0 (state +0x10, float bits in 1..0x40400000), return level 0: the game's full size, which
+# render_scale then multiplies, so the chosen render scale holds exactly. With it on, the controller runs at any render scale: its levels go below the chosen scale (level 0 is
+# the chosen scale, never above it). Self-contained (no jump into drs_controller), emitted only when render_scale also matches
 drs_render_scale_guard = (   # x16 the state page; w17, w2 free (same leaf contract as drs_controller)
+    0xb9404211,   # ldr w17, [x16, #0x40]   DM_DYNAMIC_RESOLUTION
+    0x35000171,   # cbnz w17, +11           on: the controller, whatever the render scale
     0xb9401211,   # ldr w17, [x16, #0x10]   the host render scale's bits (1.0 = the game's own size)
     0x34000131,   # cbz w17, +9             unset (0): fall through to drs_controller
     0x52a7f002,   # mov w2, #0x3f800000     1.0
@@ -531,7 +534,7 @@ def dynamic_resolution(ctx):
     if has_render_scale:
         for w in drs_render_scale_guard: emit(w)
     for w in drs_controller: emit(w)
-    why = ('dynamic resolution level: 0 (full resolution) also under a render scale below 1.0, or with state +0x40 (DM_DYNAMIC_RESOLUTION) a climb on the load measured at each level'
+    why = ('dynamic resolution level: 0 (the chosen render scale), or with state +0x40 (DM_DYNAMIC_RESOLUTION) at any render scale a level measured to fit, never above the chosen scale'
            if has_render_scale else
            'dynamic resolution level: 0 (full resolution), or with state +0x40 (DM_DYNAMIC_RESOLUTION) a climb on the load measured at each level')
     fs_put(site, [B(site, start)], why)
@@ -545,7 +548,7 @@ def dynamic_resolution(ctx):
 # level's float scale in w0) answers status 0, a new scale: at a steady frame rate it answers status 2, so a stub at the store alone changes nothing until the game comes under load.
 # Two stubs: at the update's answer (+0xce4, ubfx of its status byte) a host scale in (0.0, 1.0) whose last stored value (state +0x290, private area after drs_controller) does not
 # match [x20+0xe5c] makes any non-1 status 0 so that frame recomputes the sizes (and re-applies if [x20+0xe5c] is ever reset); at the store (+0xd48) the freshly computed s0 is
-# multiplied by the host's scale and recorded at state +0x290. The level stub above returns level 0 under such a scale, so the size is fixed; 1.0 (the loader's default) runs the
+# multiplied by the host's scale and recorded at state +0x290. With DM_DYNAMIC_RESOLUTION off the level stub returns level 0 under such a scale, so the size is fixed; 1.0 (the loader's default) runs the
 # game's own code. Registers and flags are preserved except x8 (the status read next) and s0 (stored, dead after +0xd48: reloaded at +0xd84).
 # 1.1.3 (main+0x31a72a0, 0xfc4 bytes) has the same function with its argument kept on the stack instead of in w22, and x22 where x23 was: eight bytes less before
 # these sites, the same words at +0xcdc and +0xd40 there (render_scale_113)

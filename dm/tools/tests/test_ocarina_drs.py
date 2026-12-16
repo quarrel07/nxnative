@@ -3,7 +3,7 @@
 Checks:
 - drs_controller: off mode (state +0x40 == 0), threshold scaling by 60 / target_fps when 0 < target_fps < 60
   (DM_FPS_TARGET=30: 83 -> 166), unchanged threshold at target 0 and 60, and step-down / climb-up rules.
-- drs_render_scale_guard + drs_controller: render scale in (0, 1) holds level 0 even with DRS on; 0, >= 1, negative, NaN fall through.
+- drs_render_scale_guard + drs_controller: with DRS off a render scale other than 1.0 holds level 0; with DRS on the controller runs at any scale (never above level 0).
 - render_scale status/store stubs: recompute trigger, scale multiply, scene-reset re-apply, status 1 preservation, and register/flag preservation.
 """
 import importlib.util
@@ -222,23 +222,31 @@ int main(void) {
     for (int i = 0; i < 300; i++) { int l = call_drs(ctrl, state); set_u32(ctrl, 0x174, (uint32_t)l); set_f32(ctrl, 0x08, 95.0f - 3.0f * l); }
     assert(get_u32(ctrl, 0x174) == 4);
 
-    // 5. Render scale guard in dynamic_resolution: scale in (0, 1) forces level 0 even with DRS on.
-    init_ctrl(ctrl, 200.0f, 83.0f, 3, 10);
-    init_state(state, 60.0f, 1);
-    set_f32(state, 0x10, 0.75f);
-    assert(call_drs_guarded(ctrl, state) == 0);
-    assert(get_u32(state, 0x200) == 0);
-    set_f32(state, 0x10, 0.5f);
-    assert(call_drs_guarded(ctrl, state) == 0);
-    // [local 4K experiment] scales above 1.0 up to 3.0 lock level 0 too.
-    const float locked[] = {1.5f, 3.0f};
-    for (size_t i = 0; i < sizeof locked / sizeof *locked; i++) {
+    // 5. Render scale guard: with DM_DYNAMIC_RESOLUTION off (state +0x40 0) any render scale other than 1.0 holds level 0 (the chosen scale); with it on the controller runs
+    // at every render scale ([local 4K experiment] 0.5 to 3.0), so the levels go below the chosen scale and level 0 is never above it.
+    const float scales[] = {0.5f, 0.75f, 1.5f, 2.45f, 3.0f};
+    for (size_t i = 0; i < sizeof scales / sizeof *scales; i++) {
         init_ctrl(ctrl, 200.0f, 83.0f, 3, 10);
-        init_state(state, 60.0f, 1);
-        set_f32(state, 0x10, locked[i]);
+        init_state(state, 60.0f, 0);
+        set_f32(state, 0x10, scales[i]);
         assert(call_drs_guarded(ctrl, state) == 0);
+        assert(get_u32(state, 0x200) == 0);
+        init_state(state, 60.0f, 1);
+        set_f32(state, 0x10, scales[i]);
+        assert(call_drs_guarded(ctrl, state) == 3);   // the controller, settling at its level
+        assert(get_u32(state, 0x200) == 1);
+        // over the threshold at full size under this scale: down one after 8 frames over, and back to level 0 (never above it) once lighter
+        init_ctrl(ctrl, 90.0f, 83.0f, 0, 10);
+        init_state(state, 120.0f, 1);
+        set_f32(state, 0x10, scales[i]);
+        int l = 0;
+        for (int k = 0; k < 14; k++) { l = call_drs_guarded(ctrl, state); assert(l == 0); }
+        l = call_drs_guarded(ctrl, state); assert(l == 1);
+        set_u32(ctrl, 0x174, 1); set_f32(ctrl, 0x08, 40.0f);
+        for (int k = 0; k < 2000; k++) { l = call_drs_guarded(ctrl, state); assert(l >= 0 && l <= 1); set_u32(ctrl, 0x174, (uint32_t)l); }
+        assert(l == 0);
     }
-    // Unset (0), 1.0, above 3.0, negative, NaN fall through to drs_controller (stays at level 3 during settling).
+    // Unset (0), 1.0, above 3.0, negative, NaN fall through to drs_controller with it off too (which returns level 0 when off).
     const float passthrough[] = {0.0f, 1.0f, 3.5f, -0.5f, NAN};
     for (size_t i = 0; i < sizeof passthrough / sizeof *passthrough; i++) {
         init_ctrl(ctrl, 200.0f, 83.0f, 3, 10);
