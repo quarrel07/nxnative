@@ -206,6 +206,22 @@ int main(void) {
     for (int i = 0; i < 14; i++) { assert(call_drs(ctrl, state) == 0); }
     assert(call_drs(ctrl, state) == 1);
 
+    // 4b. A cost that does not follow the resolution (load 90 at every level, the game moving to each answer at once): one dive to the floor, every level found no cheaper,
+    // back up to full size, and level 1 tried again only once its record is 600 calls old.
+    init_ctrl(ctrl, 90.0f, 83.0f, 0, 10);
+    init_state(state, 60.0f, 1);
+    int lowest = 0, at0 = 0;
+    for (int i = 0; i < 400; i++) { int l = call_drs(ctrl, state); set_u32(ctrl, 0x174, (uint32_t)l); if (l > lowest) lowest = l; if (i >= 300) at0 += l == 0; }
+    assert(lowest == 9);
+    assert(at0 == 100);
+    for (int i = 0; i < 700 && get_u32(ctrl, 0x174) == 0; i++) { int l = call_drs(ctrl, state); set_u32(ctrl, 0x174, (uint32_t)l); }
+    assert(get_u32(ctrl, 0x174) == 1);
+    // 4c. A cost that follows the resolution (95 - 3 x level): down to the first level that fits (4: 83) and no further.
+    init_ctrl(ctrl, 95.0f, 83.0f, 0, 10);
+    init_state(state, 60.0f, 1);
+    for (int i = 0; i < 300; i++) { int l = call_drs(ctrl, state); set_u32(ctrl, 0x174, (uint32_t)l); set_f32(ctrl, 0x08, 95.0f - 3.0f * l); }
+    assert(get_u32(ctrl, 0x174) == 4);
+
     // 5. Render scale guard in dynamic_resolution: scale in (0, 1) forces level 0 even with DRS on.
     init_ctrl(ctrl, 200.0f, 83.0f, 3, 10);
     init_state(state, 60.0f, 1);

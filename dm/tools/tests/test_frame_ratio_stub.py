@@ -1,7 +1,9 @@
 """Ocarina of Time's frame-ratio stub (dm/games/0400486024DEC000/patches.py frame_step), assembled as the rewriter places it and run natively on an arm64 Mac against a state
 page, with the game's own registers (s0 the int frame rate as a float, s1 the base rate 60 or 30). The ratio the game steps by is step × base / unit: in ticks of 1/120 s (state
 +0x38 120, written by the loader for the FRAME_STEP_120 capability) 2 / 3 / 4 ticks are 60 / 40 / 30 fps; with +0x38 0 (a page nothing wrote there) the unit is a vsync of 1/60 s,
-as before. A target of 0, or a step not decided yet, runs the game's own division. The units stepped are counted at +0x30. No game files needed; skipped where arm64 code cannot run."""
+as before. A target of 0, or a step not decided yet, runs the game's own division. The units stepped are counted at +0x30. With measured intervals (+0x300 nonzero, the
+FRAME_STEP_VARIABLE capability) the ratio is the host's running total (+0x310) less the stub's mark (+0x318) × base / 30, held to 1/240 s to 250 ms, and its seconds go to +0x18.
+No game files needed; skipped where arm64 code cannot run."""
 import ctypes
 import importlib.util
 import platform
@@ -18,6 +20,7 @@ from nso_asm import B   # noqa: E402
 NATIVE = sys.platform == 'darwin' and platform.machine() == 'arm64'
 FN = 0x1000                     # the function's start (module offset): the site is +0xe4
 SITE = FN + 0xe4
+PHYS = (0x208, 0x528)           # the physics hand-off loads (1.1.1's offsets)
 RET = 0xd65f03c0
 # The caller: regs[0] s0 (low word), [1] s1, [2] the stub; loads them, calls the stub, which branches back to the site + 4 (a ret there returns here), and stores s8 into regs[3];
 # d8 is saved around it (clang-assembled: stp x29,x30 / str d8 / str x19 / mov x19,x0 / ldr s0,[x19] / ldr s1,[x19,#8] / ldr x9,[x19,#16] / blr x9 / str s8,[x19,#24] / restore / ret)
@@ -50,13 +53,14 @@ class FrameRatioStub(unittest.TestCase):
 
         def emit(w): struct.pack_into('<I', image, pos[0], w); pos[0] += 4
         ctx = types.SimpleNamespace(here=lambda: pos[0], emit=emit, site=lambda off, orig: None, put=lambda off, words, why: puts.__setitem__(off, words), state=cls.page - cls.code,
-                                    render_scale=0, render_scale_min=0, base=FN, others={}, capabilities=set())
+                                    render_scale=0, render_scale_min=0, base=FN, others={}, capabilities=set(), found={'phys': PHYS})
         m = load_patches()
         for attr in ('dynamic_resolution', 'render_scale', 'screen_shape'):
             setattr(m, attr, lambda c: None)   # their own stubs and tests; only the frame ratio here
         m.frame_step(ctx)
         cls.ctx = ctx
-        assert list(puts) == [SITE]
+        assert sorted(puts) == [SITE] + [FN + o for o in PHYS]
+        cls.puts, cls.image = puts, image
         cls.start = SITE + (((puts[SITE][0] & 0x3ffffff) ^ 0x2000000) - 0x2000000) * 4
         assert puts[SITE] == [B(SITE, cls.start)]
         struct.pack_into('<I', image, SITE + 4, RET)
@@ -84,8 +88,60 @@ class FrameRatioStub(unittest.TestCase):
         self.call(ctypes.addressof(regs))
         return from32(regs[3])
 
+    def f64(self, off, value=None):
+        p = ctypes.c_double.from_address(self.page + off)
+        if value is not None: p.value = value
+        return p.value
+
     def setUp(self):
         self.state32(0, f32(60.0)); self.state32(0x20, 0); self.state32(0x38, 0); self.state32(0x280, 0); self.stepped(0)
+        self.state32(0x300, 0); self.f64(0x310, 0.0); self.f64(0x318, 0.0); self.f64(0x18, 0.0)
+
+    def present(self, interval):   # what the host's fstep_tick does each present in variable mode (30 Hz units)
+        self.state32(0x300, f32(interval)); self.f64(0x310, self.f64(0x310) + interval)
+
+    def test_declares_variable(self):
+        self.assertIn('FRAME_STEP_VARIABLE', self.ctx.capabilities)
+
+    def test_measured_intervals(self):
+        self.state32(0x38, 120); self.state32(0x20, 2)   # the tick path's step is ignored while +0x300 is set
+        for iv in (0.25, 0.4, 0.3, 0.5, 1.0):   # 120, 75, 100, 60, 30 fps
+            self.present(iv)
+            self.assertAlmostEqual(self.ratio(60.0), 2 * iv, places=6)
+            self.present(iv)
+            self.assertAlmostEqual(self.ratio(30.0), iv, places=6)
+        self.assertAlmostEqual(self.f64(0x18), 2 * (0.25 + 0.4 + 0.3 + 0.5 + 1.0) / 30, places=9, msg='game seconds')
+        self.assertEqual(self.stepped(), 0, 'the tick count is not touched')
+
+    def test_updates_skipping_presents(self):   # two presents, one update: the update takes both
+        self.present(0.25); self.present(0.25)
+        self.assertAlmostEqual(self.ratio(60.0), 1.0, places=6)
+
+    def test_held_to_1_240_s(self):   # an update with no present since the previous one steps 1/240 s, and the mark runs ahead by it
+        self.present(0.5); self.ratio(60.0)
+        self.assertAlmostEqual(self.ratio(60.0), 0.25, places=6)
+        self.present(0.5)
+        self.assertAlmostEqual(self.ratio(60.0), 0.75, places=6, msg='what is left of the next present')
+
+    def test_long_gap(self):   # over 250 ms (7.5 units): one 60 fps frame, and the mark moves to the total
+        self.present(20.0)
+        self.assertAlmostEqual(self.ratio(60.0), 1.0, places=6)
+        self.assertEqual(self.f64(0x318), 20.0)
+        self.present(0.25)
+        self.assertAlmostEqual(self.ratio(60.0), 0.5, places=6)
+
+    def test_whole_frames_at_measured_intervals(self):
+        got = []
+        for _ in range(8): self.present(0.25); self.ratio(60.0); got.append(self.state32(0x284))
+        self.assertEqual(got, [0, 1] * 4)
+
+    def test_physics_floor(self):
+        for o in PHYS:
+            at = FN + o
+            s = at + (((self.puts[at][0] & 0x3ffffff) ^ 0x2000000) - 0x2000000) * 4
+            words = struct.unpack_from('<4I', self.image, s)
+            self.assertEqual(words[:3], (0xbd401280, 0x1e281001, 0x1e214800))   # ldr s0,[x20,#0x10]; fmov s1,#0.125; fmax s0,s0,s1
+            self.assertEqual(words[3], B(s + 12, at + 4))
 
     def test_declares_the_tick_unit(self):
         self.assertIn('FRAME_STEP_120', self.ctx.capabilities)

@@ -43,20 +43,65 @@ whole_frames = (
     0x1e270228,   # fmov s8,w17             the ratio back
     0x1e380011,   # fcvtzs w17,s0
     0xb9028611)   # str w17,[x16,#0x284]
-def frame_step_at(ctx, at, rs=None):   # rs: optional render-scale override (frame_step reads ctx.found when anchored)
+# Measured frame intervals (DM_VARIABLE_STEP=1, the FRAME_STEP_VARIABLE capability, a cap of 60 or 120): the host publishes each present's interval at +0x300 (30 Hz units, f32; 0
+# while it steps in whole ticks: a movie, a target of 0, a cap of 30 or 40) and adds it to a running total at +0x310 (f64). The ratio is then the time since the previous update: the
+# total less this stub's own mark (+0x318), held to 1/240 s at least; a gap over 250 ms (a pause, a load) steps one 60 fps frame and moves the mark to the total. ratio = that × base
+# / 30, so base 30 scenes keep their speed; its seconds are added to +0x18 (f64, the host's @game_seconds), and the whole-frames tail runs as on the tick path. The running total,
+# not the present's own interval, because an update that skips a present would lose that present's time (Tears of the Kingdom's Switch 2 Edition: game time 0.69 of real time).
+# x16 is the state page; d0, d8 (the result, written last) and x17 are free (frame_ratio's comment)
+variable_ratio = (
+    0xfd418a00, 0xfd418e08, 0x1e683808,   # d0 = total; d8 = mark; d8 = total - mark
+    0x1e63d000, 0x1e602100, 0x540000ad,   # fmov d0,#7.5; fcmp d8,d0; b.le +5
+    0xfd418a00, 0xfd018e00, 0x1e6c1008,   # over 250 ms: mark = total; d8 = 0.5 (one 60 fps frame)
+    0x14000006,                           # b +6
+    0x1e681000, 0x1e604908,               # fmov d0,#0.125; fmax d8,d8,d0   at least 1/240 s
+    0xfd418e00, 0x1e682800, 0xfd018e00,   # mark += d8
+    0x9e660111, 0x1e67d000, 0x1e601908,   # x17 = d8; d8 /= 30.0
+    0xfd400e00, 0x1e682800, 0xfd000e00,   # game seconds (+0x18) += d8
+    0x9e670228, 0x1e624108,               # d8 = x17; s8 = d8
+    0x1e210908, 0x1e27d000, 0x1e201908)   # s8 × base rate / 30.0
+# The physics hand-off: right after the time object takes the ratio, the frame function loads it again (ldr s0,[x20,#0x10]; two paths) and hands it to the physics settings
+# (main+0x3b69870 on v131072: +0x38 the ratio, +0x24 min(+0x20 × ratio × +0x4c, 0.999) and its inverse at +0x28), as Tears of the Kingdom's Switch 2 Edition does at main+0x3585a8,
+# where steps of a few ms or 0 crashed Havok within 15 s. Held to at least 0.125 there too (1/480 s at base 60, 1/240 s at base 30) as a second guard; s1 is written again before it is read
+phys_floor = (0xbd401280, 0x1e281001, 0x1e214800)   # ldr s0,[x20,#0x10]; fmov s1,#0.125; fmax s0,s0,s1
+
+
+def frame_step_at(ctx, at, rs=None, phys=None):   # rs: optional render-scale override (frame_step reads ctx.found when anchored); phys: the physics hand-off offsets
     here, emit, fs_site, fs_put, FS_STATE_OFF, base = ctx.here, ctx.emit, ctx.site, ctx.put, ctx.state, ctx.base
     site = base + at
     fs_site(site, '2818201e')   # fdiv s8,s1,s0
     start = here(); emit(ADRP(16, here(), FS_STATE_OFF))
-    for w in frame_ratio[:7]: emit(w)
+    nvar = 2 + len(variable_ratio) + 1 if phys else 0   # ldr w17,[x16,#0x300]; cbz w17,tick; the variable path; b tail
+    orig_at = start + 4 * (1 + 2 + nvar + 2 + 3 + 1 + 7 + 1)   # the game's own division, after the tick path
+    tail_at = orig_at + 4
+    emit(frame_ratio[0])                            # ldr w17,[x16]  target fps (0 = off)
+    emit(_cbz_w(here(), orig_at, 17))
+    if phys:
+        tick_at = here() + 4 * nvar
+        emit(0xb9430211); emit(_cbz_w(here(), tick_at, 17))   # ldr w17,[x16,#0x300]; cbz w17,tick  (0: whole ticks)
+        for w in variable_ratio: emit(w)
+        emit(B(here(), tail_at))
+        assert here() == tick_at
+    emit(frame_ratio[2])                            # ldr w17,[x16,#0x20]  step
+    emit(_cbz_w(here(), orig_at, 17))               # not decided yet
+    for w in frame_ratio[4:7]: emit(w)
     emit(ADRP(17, here(), FS_STATE_OFF))
     for w in frame_ratio[7:14]: emit(w)
-    emit(B(here(), here() + 8))   # over the game's own division (the cbz targets above) to the tail
-    emit(frame_ratio[14])         # orig: fdiv s8,s1,s0, on into the tail
-    emit(ADRP(16, here(), FS_STATE_OFF))   # both paths: the whole frames the ratio crossed (+0x284), then back
+    emit(B(here(), tail_at))   # over the game's own division to the tail
+    assert here() == orig_at
+    emit(frame_ratio[14])      # orig: fdiv s8,s1,s0, on into the tail
+    emit(ADRP(16, here(), FS_STATE_OFF))   # every path: the whole frames the ratio crossed (+0x284), then back
     for w in whole_frames: emit(w)
     emit(B(here(), site + 4))
-    fs_put(site, [B(site, start)], 'frame ratio: the host\'s step × base rate / its unit (state +0x38: 120 = ticks of 1/120 s, else 60) instead of base rate / the game\'s frame rate (state page target fps; 0 = the game\'s ratio)')
+    for off in phys or ():
+        ps = base + off
+        fs_site(ps, '801240bd')   # ldr s0,[x20,#0x10]
+        s = here()
+        for w in phys_floor: emit(w)
+        emit(B(here(), ps + 4))
+        fs_put(ps, [B(ps, s)], '[local] physics step from the time object held to at least 0.125 (1/480 s at base 60)')
+    if phys: ctx.capabilities.add('FRAME_STEP_VARIABLE')
+    fs_put(site, [B(site, start)], 'frame ratio: the host\'s step × base rate / its unit (state +0x38: 120 = ticks of 1/120 s, else 60) instead of base rate / the game\'s frame rate (state page target fps; 0 = the game\'s ratio); with measured intervals (+0x300) the time since the previous update × base / 30')
     ctx.capabilities.add('FRAME_STEP_120')   # takes its step in ticks of 1/120 s: the loader writes 120 at +0x38, and 40 fps (3 ticks) is offered
     dynamic_resolution(ctx)
     (rs or render_scale)(ctx)
@@ -65,7 +110,7 @@ def frame_step_at(ctx, at, rs=None):   # rs: optional render-scale override (fra
 
 def frame_step(ctx):
     found = getattr(ctx, 'found', None) or {}
-    frame_step_at(ctx, found.get('frame_off', 0xe4))
+    frame_step_at(ctx, found.get('frame_off', 0xe4), phys=found.get('phys'))
 
 # The game's dynamic resolution (game__gfx__DynamicResolutionParam: LoadThreshold, ReduceCounterMax, IncreaseCounterMax and a list of levels, each a ResolutionReduceScale and a
 # Priority; on v131072 levels 0..9 at 0.75..0.333 of 2048x1152, 1536x864 to 683x384). Its update (main+0x805aa0) reads the frame's GPU load (about 0.2 ms a unit) into +0x8, subtracts
@@ -76,7 +121,11 @@ def frame_step(ctx):
 # The stub replaces the level function. With DM_DYNAMIC_RESOLUTION 0 (the default; state +0x40 0) it returns 0: full resolution. With 1 it climbs on what was measured at each
 # level, with no model of how the cost grows. The threshold is the game's at 60 fps; under a host frame rate target below 60 (state +0, DM_FPS_TARGET 30) it is scaled by
 # 60 / target, the GPU time a frame of that rate has (83 → 166, about 32.8 ms at 30 fps), so the resolution only drops when the frame would miss the target the player chose.
-# One level down when the load (+0x8) has been over the threshold for 8 calls in a row, and that level is marked as not fitting; one level
+# When the load (+0x8) has been over the threshold for 8 calls in a row, that level is recorded as not fitting and the level below is tried only if it was never measured, was
+# measured more than 600 calls ago, or was measured cheaper by more than 2 (about 0.4 ms); otherwise (at the floor too) it goes back up one, unless the level above was never measured or
+# cost more than 2 over this one. Here the cost hardly follows the resolution, so a heavy scene dives once, finds the levels no cheaper and climbs back to full size, then tries one
+# level down every 600 calls; where the cost does follow it, it settles at the highest level that fits as before. At a 120 fps target the threshold stays the game's 60 fps one
+# (83): resolution drops only when a frame would miss 60, never to chase frames above it. One level
 # up when the load fits and the level above was never measured, fitted when it was last measured, or was measured more than 600 calls (about 10 s at 60 fps, 20 s at 30) ago; else the current level
 # (+0x174). Nothing is decided or recorded until a level has held 8 calls: the load is read a few frames late, so before that it may be the previous level's. The 8 calls over in a
 # row keep a single slow frame, or the first frames at a new size (its render targets), from marking a level that fits (on the full library at level 1: one burst to 90 against loads
@@ -88,18 +137,17 @@ def frame_step(ctx):
 # The function is a leaf: x2..x11, x16, x17 and s0..s2 are free, w0 its only result (the original also stores its predicted cost at +0x18, which only it and the update's own
 # decision read). The update's fingerprint is required too: +0x8 and +0x174 are its fields
 drs_controller = (   # drs_stub.s, assembled with clang; x0 the controller, x16 the state page (the ADRP before it)
-    0xb9404211, 0x35000071, 0x2a1f03e0, 0xd65f03c0,                                                   # off (state +0x40 0): level 0
-    0xbd401001, 0xbd400202, 0x1e202048, 0x540000ed, 0x52a84e0a, 0x1e270140, 0x1e202040, 0x5400006a,   # threshold, × 60 / the target fps (state +0, a float) under 60
-    0x1e200821, 0x1e221821,
-    0xbd400800, 0xb9417402, 0xb941a003, 0x7100005f, 0x1a9fa042, 0x528001e9, 0x6b09005f, 0x1a89d042,   # load, level (0..15), count
-    0xb9420204, 0x11000484, 0xb9020204, 0xb9420605, 0xb9420a06, 0x6b0200bf, 0x1a8617e6, 0xb9020602,   # calls + 1; calls at this level
-    0xb9020a06,
-    0x35000046, 0xb9020e1f, 0x91084207, 0x91094208, 0x710020df, 0x540003cb,                           # a new level: none over; under 8 calls: stay
-    0x1e212000, 0x540001ad, 0xb9420e0b, 0x1100056b, 0xb9020e0b, 0x7100217f, 0x540002eb,               # over: under 8 in a row, stay
-    0xbc2258e0, 0xb8225904, 0x51000469, 0x1100044a, 0x6b09015f, 0x1a89d140, 0xd65f03c0,               # 8 in a row: record it, down one (to the floor)
-    0xb9020e1f, 0xbc2258e0, 0xb8225904, 0x34000182, 0x51000449, 0xb869590a, 0x340000ea, 0x4b0a008a,   # fits: record it; at 0 stay; the level above's record
-    0x7109615f, 0x54000088, 0xbc6958e2, 0x1e212040, 0x5400006a, 0x2a0903e0, 0xd65f03c0,               # never, stale or fitting: up one
-    0x2a0203e0, 0xd65f03c0)                                                                           # or stay
+    0xb9404211, 0x35000071, 0x2a1f03e0, 0xd65f03c0, 0xbd401001, 0xbd400202, 0x1e202048, 0x540000ed,
+    0x52a84e0a, 0x1e270140, 0x1e202040, 0x5400006a, 0x1e200821, 0x1e221821, 0xbd400800, 0xb9417402,
+    0xb941a003, 0x7100005f, 0x1a9fa042, 0x528001e9, 0x6b09005f, 0x1a89d042, 0xb9420204, 0x11000484,
+    0xb9020204, 0xb9420605, 0xb9420a06, 0x6b0200bf, 0x1a8617e6, 0xb9020602, 0xb9020a06, 0x35000046,
+    0xb9020e1f, 0x91084207, 0x91094208, 0x710020df, 0x5400064b, 0x1e212000, 0x5400042d, 0xb9420e0b,
+    0x1100056b, 0xb9020e0b, 0x7100217f, 0x5400056b, 0xbc2258e0, 0xb8225904, 0x51000469, 0x6b09005f,
+    0x5400018a, 0x1100044a, 0xb86a590b, 0x3400024b, 0x4b0b008b, 0x7109617f, 0x540001e8, 0xbc6a58e2,
+    0x1e201001, 0x1e212842, 0x1e202040, 0x5400014b, 0x34000342, 0x5100044a, 0xb86a590b, 0x340002eb,
+    0xbc6a58e2, 0x1e201001, 0x1e213842, 0x1e202040, 0x5400024c, 0x2a0a03e0, 0xd65f03c0, 0xb9020e1f,
+    0xbc2258e0, 0xb8225904, 0x34000182, 0x51000449, 0xb869590a, 0x340000ea, 0x4b0a008a, 0x7109615f,
+    0x54000088, 0xbc6958e2, 0x1e212040, 0x5400006a, 0x2a0903e0, 0xd65f03c0, 0x2a0203e0, 0xd65f03c0)
 # shape_anchor.c built with the command in its header comment (__text words, little-endian hex)
 _shape_anchor = (
     '484840b928650034405c40bd01103e1e0028211ee890a8520101271e0108211e2820201e2d640054223840bd0890b8520001271e4008201e0390201e0020231e'
@@ -683,6 +731,18 @@ def _locate_frame_ratio(module, starts):
     return hits[0]
 
 
+def _locate_physics_handoff(module, start):
+    """The frame-ratio function's two loads of the time object's ratio for the physics settings (ldr s0,[x20,#0x10]; ldr x0,[xN]; bl T, the same T on both paths), with s1 dead
+    after each; None unless exactly two (the measured-interval path is left out then)"""
+    fn = Function(module, start, [])
+    ws, hits, targets = fn.words, [], set()
+    for i, w in enumerate(ws[:-2]):
+        if w != 0xbd401280 or ws[i + 1] & 0xfffffc1f != 0xf9400000 or ws[i + 2] & 0xfc000000 != 0x94000000: continue
+        if not _reg_dead_after(fn, (i + 1) * 4, {'s1', 'd1', 'q1', 'v1', 'b1', 'h1'}): continue
+        hits.append(i * 4); targets.add(start + (i + 2) * 4 + _signed(ws[i + 2] & 0x3ffffff, 26) * 4)
+    return tuple(hits) if len(hits) == 2 and len(targets) == 1 else None
+
+
 def _locate_drs(module):
     """Locate the dynamic-resolution leaf level function and its unique twice-calling update function."""
     hits = []
@@ -783,7 +843,7 @@ def locate_ocarina(module):
     dl_start, du_start = _locate_drs(module)
     rs_start, rs_info = _locate_render_scale(module, du_start)
     ss_map = _locate_screen_shape(module)
-    found = {'frame_off': fr_off, 'render_scale': rs_info, 'screen_shape': ss_map}
+    found = {'frame_off': fr_off, 'render_scale': rs_info, 'screen_shape': ss_map, 'phys': _locate_physics_handoff(module, fr_start)}
     others = {'dynamic resolution': dl_start, 'dynamic resolution update': du_start, 'render scale': rs_start}
     return fr_start, found, others
 
@@ -796,7 +856,7 @@ MATCH_FRAME_STEP = {'main': [
      'others': ('dynamic resolution', 'dynamic resolution update', 'render scale'),
      'stub': frame_step,
      'reviewed': [
-         {'frame_off': 0xe4,  'render_scale': (0xce4, 0xd48, 20, 0xe5c), 'screen_shape': _reviewed_ss},   # 1.1.1 (v131072)
+         {'frame_off': 0xe4,  'render_scale': (0xce4, 0xd48, 20, 0xe5c), 'screen_shape': _reviewed_ss, 'phys': (0x208, 0x528)},   # 1.1.1 (v131072)
          {'frame_off': 0x108, 'render_scale': (0xcdc, 0xd40, 20, 0xe5c), 'screen_shape': _reviewed_ss},   # 1.1.3 (v0)
          {'frame_off': 0x108, 'render_scale': (0xcd4, 0xd38, 20, 0xe54), 'screen_shape': None},           # 1.0.0 base
      ]},
@@ -1080,12 +1140,12 @@ BINDING = [
     {'what': 'movie frame: the pictures the player has taken', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',
      'why': "the game's own movie draw functions, located structurally by their shared player-query call and +0x2f8 increment so updates that change callees or layout still match; it is the counter the same game's player keeps, so it goes with the player's two-picture cut and has no wider binding",
      'checked': '1.0.0 and v131072 mains: structural locator matches both draws uniquely (1.0.0 main+0x3aff0c0/+0x3aff220, 1.1.1 main+0x3b5c710/+0x3b5c870, byte-identical on 1.1.1); 1.1.3 draws verified in PR #4018 (main+0x3b3e050/+0x3b3e1b0, same normalized body and cuts); structural match on 1.1.3 pending retest'},
-    {'what': 'frame ratio from the host\'s step', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',
-     'why': "the game's own frame-ratio division, located structurally by its 30/60 fcsel+fdiv pattern with x16/x17 and forward s0-liveness checks so updates that reorder code or globals still match",
-     'checked': '1.0.0 and v131072 mains: structural locator matches uniquely (1.0.0 main+0x6b5900 +0x108, 1.1.1 main+0x6e6be0 +0xe4, byte-identical on 1.1.1); 1.1.3 main+0x6a3f30 +0x108 verified in PR #4018 (2026-12-12), structural match on 1.1.3 pending retest; stub in ticks of 1/120 s run natively in test_frame_ratio_stub.py'},
+    {'what': 'frame ratio from the host\'s step, measured frame intervals and the physics step floor', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',
+     'why': "the game's own frame-ratio division, located structurally by its 30/60 fcsel+fdiv pattern with x16/x17 and forward s0-liveness checks so updates that reorder code or globals still match; the measured-interval path and its physics floor only where the same function has exactly two loads of the ratio handed to one physics call (ldr s0,[x20,#0x10]; ldr x0; bl) with s1 dead after them",
+     'checked': '1.0.0 and v131072 mains: structural locator matches uniquely (1.0.0 main+0x6b5900 +0x108, 1.1.1 main+0x6e6be0 +0xe4, byte-identical on 1.1.1); 1.1.3 main+0x6a3f30 +0x108 verified in PR #4018 (2026-12-12), structural match on 1.1.3 pending retest; stub in ticks of 1/120 s and the measured-interval path run natively in test_frame_ratio_stub.py; physics hand-off at 1.1.1 +0x208 and +0x528 (main+0x6e6de8, +0x6e7108), not located on 1.0.0 or 1.1.3; measured intervals on 1.1.1 at caps 120 and 60: game time 1.000 of real time in windows without frames over 250 ms, no crash in 120 to 180 s at render scales 1.0 to 2.45 (headless, 2026-12-16)'},
     {'what': 'dynamic resolution: full size, or a climb on the load measured at each level', 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
      'why': "the game's own dynamic-resolution leaf level function and its unique twice-calling update, located structurally with controller-field (+0x8, +0x10, +0x174, +0x1a0) checks so updates still match; switchable (DM_DYNAMIC_RESOLUTION)",
-     'checked': '1.0.0 and v131072 mains: structural locator matches uniquely (1.0.0 main+0x7e8920/0x7e7de0, 1.1.1 main+0x8065e0/0x805aa0, byte-identical on 1.1.1); 1.1.3 main+0x7e27c0/0x7e1c80 verified in PR #4018, structural match on 1.1.3 pending retest; 30 fps threshold scaling checked in test_ocarina_drs.py and in play on M2 Air (PR #1954)'},
+     'checked': '1.0.0 and v131072 mains: structural locator matches uniquely (1.0.0 main+0x7e8920/0x7e7de0, 1.1.1 main+0x8065e0/0x805aa0, byte-identical on 1.1.1); 1.1.3 main+0x7e27c0/0x7e1c80 verified in PR #4018, structural match on 1.1.3 pending retest; 30 fps threshold scaling checked in test_ocarina_drs.py and in play on M2 Air (PR #1954); the step down only to a level measured cheaper, and the climb back, run against a model of the update in test_ocarina_drs.py (2026-12-16)'},
     {'what': 'render scale: the 3D views at a fraction of the game\'s own size (DM_RENDER_SCALE)', 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
      'why': "the game's own view-size update (unique caller of the dynamic-resolution update), located structurally with its status ubfx, final scale store register/offset and forward s0-liveness verified so site shifts and field-offset changes survive updates",
      'checked': '1.0.0 and v131072 mains: structural locator matches uniquely (1.0.0 main+0x317be20 +0xcd4/+0xd38 [x20,#0xe54], 1.1.1 main+0x31d3200 +0xce4/+0xd48 [x20,#0xe5c], byte-identical on 1.1.1); 1.1.3 main+0x31a72a0 +0xcdc/+0xd40 [x20,#0xe5c] verified in PR #4018, structural match on 1.1.3 pending retest; stubs executed on ARM64 in test_ocarina_drs.py'},
