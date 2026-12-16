@@ -432,6 +432,9 @@ static inline int nvn_fgpu_between(const nvn_fgpu *g, const nvn_fstep *s) {
 #define FSTEP_RATIO_OFF 0x300     // u64: low word is elapsed seconds × 30 as f32, high word is elapsed whole vsyncs
 #define FSTEP_PHASE_OFF 0x308     // guest-owned accounting for its latched step
 #define FSTEP_LATCHED_OFF 0x30c   // guest copies the ratio once per simulation update for its other clocks
+#define FSTEP_TOTAL_OFF 0x310     // f64: every published ratio added up (30 Hz units), for a guest whose updates do not follow the presents one to one: it takes what passed since
+                                  // its own previous update (+0x318, guest-owned) and loses no present's time (Tears of the Kingdom's Switch 2 Edition updates about 58 times a second
+                                  // while presenting 81)
 #define FSTEP_VARIABLE_SIZE 0x740 // includes BotW's seven ramp phases (+0x320..+0x33b) and eight 128-byte Havok deactivation slots (+0x340..+0x73f)
 static inline float nvn_fstep_target(const uint8_t *page) { uint32_t b = __atomic_load_n((const uint32_t *)page, __ATOMIC_RELAXED); float t; memcpy(&t, &b, sizeof t); return t; }
 static inline void nvn_fstep_target_put(uint8_t *page, float t) { uint32_t b; memcpy(&b, &t, sizeof b); __atomic_store_n((uint32_t *)page, b, __ATOMIC_RELAXED); }
@@ -441,6 +444,12 @@ static inline void nvn_fstep_publish(uint8_t *page, float ratio, uint32_t vsyncs
     uint32_t bits;
     memcpy(&bits, &ratio, sizeof bits);
     __atomic_store_n((uint64_t *)(page + FSTEP_RATIO_OFF), ((uint64_t)vsyncs << 32) | bits, __ATOMIC_RELEASE);
+}
+// The running total beside it: only the presenting thread writes it, so a load and a store suffice
+static inline void nvn_fstep_total_add(uint8_t *page, float ratio) {
+    uint64_t bits = __atomic_load_n((uint64_t *)(page + FSTEP_TOTAL_OFF), __ATOMIC_RELAXED); double t; memcpy(&t, &bits, sizeof t);
+    t += ratio; memcpy(&bits, &t, sizeof bits);
+    __atomic_store_n((uint64_t *)(page + FSTEP_TOTAL_OFF), bits, __ATOMIC_RELEASE);
 }
 static inline int nvn_fstep_t120(const uint8_t *page) { return page && __atomic_load_n((const uint32_t *)(page + FSTEP_UNIT_OFF), __ATOMIC_RELAXED) == 120; }
 // The simulation consumes a real frame interval. A new clock epoch starts with one nominal

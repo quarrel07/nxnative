@@ -25,6 +25,23 @@ step_expect = {step_site: '39416009',          # ldrb w9,[x0,#0x58]
                0x2c1dcd4: '94000110',          # bl step (the frame function's only call of it)
                0x2c1dcd8: 'bd42a260',          # ldr s0,[x19,#0x2a0]  integer fps (timing +0x50)
                0x2c1e1ec: 'b9005282'}          # str w2,[x20,#0x50]   60 / interval
+# [local] Measured frame intervals (DM_VARIABLE_STEP=1 with DM_FPS_TARGET=60): both readers of the integer fps turn it into the game's step as 60 / fps (x 0.5 in the frame
+# function's, x 0.5 or 1 by the frame object's +0x224 bit 0 in the second's). With a host ratio (state +0x300 low word: the frame's interval in 30 Hz units) the frame function latches
+# it once a frame (+0x30c) and both readers take 30 / ratio as the fps, so the step is the time that passed; ratio 0 (integer steps, a movie, target 0) keeps the game's own.
+# The clock manager (main+0x359660) keeps the step x 0.5 at +0x10; cloth and hair already multiply their 1/30 s clocks by it (main+0x50a468, +0x406a4c, +0x54bdd0), so they follow it.
+read1_cvt, read2_cvt = 0x2c1dcf0, 0x358440
+# The second reader hands the step to the physics settings (main+0x3585a8, then +0x35885c: seconds per frame at +0x24, its inverse at +0x28). Havok's solver (main+0x12e3540,
+# +0x12f27a0) crashes within seconds when that step falls to a few ms or to 0 (frames an unpaced run produces, never a display): it is held to at least a 240 fps step (0.125).
+phys_site = 0x3585a8
+# Four integer fades add trunc(2.1 x clock +0x10) per frame, made for 30 Hz (the Switch 1 version's four, the same functions): under fractional steps the stub recovers the
+# per-30 Hz increment and applies it over the 60 Hz ticks the frame crossed, as the Switch 1 profile does
+fades = ((0x2a536c, 8), (0x9f682c, 8), (0x73b7b4, 10), (0x73b840, 10))
+read_expect = {read1_cvt: '5e21d800',            # scvtf s0,s0   (s1 = 60.0 and x8, w9 live; s2-s7, x16, x17 free up to the next call)
+               read1_cvt + 4: '1e201820',        # fdiv s0,s1,s0
+               read2_cvt: '5e21d800',            # scvtf s0,s0   (s1 = 60.0, s2 = 1.0 live; s3-s7, x16, x17 free after the call at +0x358418)
+               read2_cvt + 0x1c: '1e201820',     # fdiv s0,s1,s0
+               phys_site: 'bd401280',            # ldr s0,[x20,#0x10]   (s1 is loaded again on both paths before it is read)
+               **{at: f'{0x1e380000 | rd:08x}' for at, rd in fades}}   # fcvtzs wD,s0 (the functions use neither x16, x17 nor v31)
 # [local 4K output experiment] The scene's two screen-sized targets, set in one block of the scene app's init (1.4.3 main+0xd53b10), as in Ocarina of Time's
 # profile (scene app init +0x164..+0x174): +0xb68 the output (2560x1440, which the swapchain's 3840x2160 is cropped to) and +0xb70 the 3D canvas (1920x1080).
 # Both become 3840x2160.
@@ -57,7 +74,7 @@ def locate(module):
         if got != words: raise MatchError(f'view render size at {at:#x} reads {" ".join(got)}')
     for off, w in out_expect.items():
         if f'{_word(img, out + off):08x}' != w: raise MatchError(f'scene output size at {out + off:#x} reads {_word(img, out + off):08x}')
-    for at, w in step_expect.items():
+    for at, w in {**step_expect, **read_expect}.items():
         if f'{_word(img, at):08x}' != w: raise MatchError(f'frame step at {at:#x} reads {_word(img, at):08x}')
     return view, 'v0'
 
@@ -121,6 +138,64 @@ def render_size(ctx):
     emit(0x39416009); emit(B(here(), sp_ + 4))         # off: ldrb w9,[x0,#0x58]; back
     put(sp_, [B(sp_, s)], '[local] frame step from the host in whole vsyncs (state page target fps; 0 = the game\'s own interval logic)')
 
+    # measured frame intervals: each update of the game takes the time that passed since its previous one from the host's running total (+0x310, 30 Hz units; its own
+    # mark at +0x318): the game updates less often than it presents (about 58 times a second at 81 presents), and a per-present sample lost the presents between updates.
+    # The step is held to 1/240 s to 250 ms (a longer gap, a pause or a load, steps one 60 fps frame and drops the rest, as the host's own reset). It latches the step for the
+    # other clocks (+0x30c) with (60 Hz ticks crossed << 1) | the parity of the tick count it started on for the fades (+0x308, one aligned store of both), and adds its
+    # seconds to the game-time counter (+0x18, f64, read by the host's frame record). The host's sample at +0x300 being 0 means integer steps: +0x30c cleared, the game's own step
+    r1, r2 = read1_cvt + o, read2_cvt + o
+    site(r1, _le([read_expect[read1_cvt]])); site(r2, _le([read_expect[read2_cvt]]))
+    s = here(); emit(0x5e21d800); emit(ADRP(16, here(), ctx.state))   # scvtf s0,s0 (the game's)
+    for w in (0xb9400211, 0x340004f1,                          # ldr w17,[x16]; cbz w17,back            target 0: the game's own
+              0xb9430211, 0x34000491,                          # ldr w17,[x16,#0x300]; cbz w17,off      no measured intervals
+              0xfd418a05, 0xfd418e06, 0x1e6638a7,              # d5 = total; d6 = mark; d7 = total - mark
+              0x1e681003, 0x1e6348e4, 0x1e63d003, 0x1e635884,  # d4 = clamp(d7, 0.125, 7.5)
+              0x1e6c1002, 0x1e6320e0, 0x1e64cc44,              # over 7.5: d4 = 0.5
+              0x1e6428c2, 0x1e62cca7, 0xfd018e07,              # d2 = mark + step; mark = over 7.5 ? total : d2
+              0x1e622843, 0x1e654063, 0x1e6628c6, 0x1e6540c6,  # floor(2 x d2), floor(2 x old mark)
+              0x7ee1b863, 0x7ee1b8c6, 0x7ee68463, 0x5f415463,  # ticks << 1
+              0x5f7f54c6, 0x7f4104c6, 0x5ee68463,              # | old tick count & 1
+              0x1e624082, 0x6e0c0443, 0xfd018603,              # s2 = step; +0x308 = ticks/parity, +0x30c = step
+              0x1e67d003, 0x1e631884, 0xfd400e03, 0x1e642863, 0xfd000e03,   # game seconds += step / 30
+              0x1e27d003, 0x1e221860,                          # fps = 30 / step
+              0x14000002,                                      # b back
+              0xb9030e1f):                                     # off: str wzr,[x16,#0x30c]
+        emit(w)
+    emit(B(here(), r1 + 4))                                    # back
+    put(r1, [B(r1, s)], '[local] frame function: latch the measured frame interval; the step is 30 / ratio fps')
+    s = here(); emit(0x5e21d800); emit(ADRP(16, here(), ctx.state))
+    body = [0xb9430e11,  # ldr w17,[x16,#0x30c]
+            'cbz',
+            0x1e270223,  # fmov s3,w17
+            0x1e27d004,  # fmov s4,#30.0
+            0x1e231880]  # fdiv s0,s4,s3
+    back = len(body)
+    for k, w in enumerate(body): emit(0x34000011 | ((back - k) << 5) if w == 'cbz' else w)
+    emit(B(here(), r2 + 4))
+    put(r2, [B(r2, s)], '[local] second step reader: the latched measured interval')
+    # the physics settings' step held to at least a 240 fps step (x 0.5 units: 0.125); fixed steps are never below 0.5
+    ph = phys_site + o
+    site(ph, _le([read_expect[phys_site]]))
+    s = here(); emit(0xbd401280); emit(0x1e281001); emit(0x1e214800)   # ldr s0,[x20,#0x10]; fmov s1,#0.125; fmax s0,s0,s1
+    emit(B(here(), ph + 4))
+    put(ph, [B(ph, s)], '[local] physics step from the clock held to at least 1/240 s')
+    # the integer fades: (ticks x n + (starting parity & n & 1)) / 2, n = the per-30 Hz increment recovered from the game's scaled operand (dm/games/0100F2C0115B6000/patches.py)
+    for at, rd in fades:
+        at += o; convert = 0x1e380000 | rd
+        site(at, _le([read_expect[at - o]]))
+        s = here(); emit(ADRP(16, here(), ctx.state))
+        for w in (0xf9418610, 0xd360fe11, 0x34000151,  # ldr x16,[x16,#0x308]; lsr x17,x16,#32; cbz w17,original
+                  0x1e27023f, 0x1e3f181f, 0x1e3803e0 | rd,  # fmov s31,w17; fdiv s31,s0,s31; fcvtzs wD,s31
+                  0x53017e11,                     # lsr w17,w16,#1 (ticks from the same guest frame)
+                  0x0a000210 | rd << 16, 0x12000210,  # w16 = starting parity & n & 1
+                  0x1b114000 | rd << 5 | rd,      # madd wD,wD,w17,w16
+                  0x13017c00 | rd << 5 | rd):     # asr wD,wD,#1
+            emit(w)
+        emit(B(here(), at + 4))
+        emit(convert); emit(B(here(), at + 4))
+        put(at, [B(at, s)], '[local] integer fade across the 60 Hz ticks the frame crossed')
+    ctx.capabilities.add('FRAME_STEP_VARIABLE')
+
     for off, w in out_expect.items():
         site(ou + off, _le([w]))
         put(ou + off, [out_new[off]], '[local 4K output experiment] scene output and 3D canvas 3840x2160')
@@ -134,6 +209,9 @@ MATCH_FRAME_STEP = {'main': [
 
 # How general each patch is and could be (dm/tools/docs_patches.py "Binding", listed in docs/agents/game-patches.md)
 BINDING = [
+    {'what': 'frame step from the host, measured frame intervals, physics step floor and integer fades (local)', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',
+     'why': "the game's frame-rate function, its two fps readers, the physics hand-off and four fades at fixed places of 1.4.3, each word checked before it is replaced; a build whose words differ gets no stub",
+     'checked': '1.4.3 main: DM_FPS_TARGET 30 and 60 held 33.3 and 16.7 ms frames with game time at real time; measured intervals at caps 120 and 60 ran 180 s and 120 s with game time 1.000 and 0.999 of real time and no crash (headless)'},
     {'what': "render size from the host's render scale, 3840x2160 output and 3D canvas (local experiment)", 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
      'why': "the view size function and the scene's target sizes at fixed places of this build, each word checked before it is replaced; no build ID is asked for, but a build whose words differ gets no stub; a local experiment"},
 ]

@@ -3594,7 +3594,7 @@ static int fps_high(void) {
     if (v < 0) {
         const char *e = getenv("DM_FPS_TARGET"); int t = e ? atoi(e) : DM_GAME_FPS_TARGET;
         v = t == 120 && DM_GAME_FPS_MAX >= 120 && !dm_fps_state && (dm_fps_lock_engine() || display_mode());
-        if (t == 120 && DM_GAME_FPS_MAX >= 120 && !v && !nvn_fstep_t120(dm_fps_state)) LOG("[RED] [nvn] 120 fps: this main has %s, so it runs at 60", dm_fps_state ? "a frame step in whole vsyncs" : "no engine frame limit the host writes, and display mode is off");
+        if (t == 120 && DM_GAME_FPS_MAX >= 120 && !v && !nvn_fstep_t120(dm_fps_state) && !dm_fps_variable) LOG("[RED] [nvn] 120 fps: this main has %s, so it runs at 60", dm_fps_state ? "a frame step in whole vsyncs" : "no engine frame limit the host writes, and display mode is off");
         __atomic_store_n(&g_fps_high, v, __ATOMIC_RELAXED);
     }
     return v;
@@ -3603,7 +3603,9 @@ static int fps_high(void) {
 // for the run) while the host steps the game (target above 0): steps and holds are counted in them at every cap, 2 / 3 / 4 at 60 / 40 / 30 fps (nvn_fstep.t120),
 // and presentation follows them. At a target of 0 the game's own interval logic runs, in vsyncs as before
 static int fstep_t120(void) { return nvn_fstep_t120(dm_fps_state) && nvn_fstep_target(dm_fps_state) > 0; }
-static int fstep_hz(void) { return fps_high() || fstep_t120() ? 120 : 60; }   // the ticks the frame step counts in
+// Measured frame intervals with a 120 target (loader.c: the profile's fps_max allows it): the step is the time that passed, so pacing counts ticks of 1/120 s like a FRAME_STEP_120 stub's
+static int fstep_var120(void) { return dm_fps_variable && dm_fps_state && nvn_fstep_target(dm_fps_state) >= 120; }
+static int fstep_hz(void) { return fps_high() || fstep_t120() || fstep_var120() ? 120 : 60; }   // the ticks the frame step counts in
 // Once per present: what the screen and the game's state allow now, and a display link at the rate the screen can show (DM_PRESENT_LINK keeps its own choice)
 static void high_cap_tick(void) {
     static int win = -1, link_env = -1;
@@ -3620,7 +3622,7 @@ static void high_cap_tick(void) {
 // 120 fps (a target of 120 in such a page): hold 1 is one tick, and the hold rises a tick at a time when frames run late (60, 40, 30 ... fps), so the rate is what the
 // GPU holds, up to the screen's. It needs the same screen as 40 (a 120 Hz link); elsewhere the cap is 60
 static const char *fps40_refused(void) {
-    if (!fstep_t120()) return "this build's frame step takes whole vsyncs of 1/60 s only";
+    if (!fstep_t120() && !fstep_var120()) return "this build's frame step takes whole vsyncs of 1/60 s only";
     if (!mtl_has_window()) return NULL;
     const char *le = getenv("DM_PRESENT_LINK");
     if (le && atoi(le) != 0 && atoi(le) != 2) return "DM_PRESENT_LINK=1 pins the display link to 60 Hz";
@@ -3811,7 +3813,7 @@ static int window_interval(const win_t *o) { present_cfg(o); if (!g_display_mode
 static int g_link_hz_was, g_link_rate_was, g_link_rem;   // protected by acq_mu
 static int link_target_hz(void) { if (native_120()) return 120; int v = nvn_vrr_fps(); return v ? v : g_display_mode && !fps_present_cap() && g_hz > 60 ? g_hz : 0; }
 static int link_ready(const win_t *o) {
-    if (fps_high() || fstep_t120()) { int t = (present_itv(o) * mtl_link_rate() + 119) / 120; return mtl_link_ready_ticks(t < 1 ? 1 : t); }
+    if (fps_high() || fstep_t120() || fstep_var120()) { int t = (present_itv(o) * mtl_link_rate() + 119) / 120; return mtl_link_ready_ticks(t < 1 ? 1 : t); }
     int hz = link_target_hz(), rate = mtl_link_rate();
     if (hz) {
         pthread_mutex_lock(&acq_mu);
@@ -3824,7 +3826,7 @@ static int link_ready(const win_t *o) {
 }
 static int link_wait(const win_t *o, uint64_t timeout_ns) {
     // the hold, in ticks of 1/120 s, on a link at 120 or 60 Hz (or 30 at a 30 fps cap): rounded up, so a hold the link cannot show (3 ticks on a 60 Hz link while it changes to 120) stays longer, not shorter
-    if (fps_high() || fstep_t120()) { int t = (present_itv(o) * mtl_link_rate() + 119) / 120; return mtl_link_wait_ticks(t < 1 ? 1 : t, timeout_ns); }
+    if (fps_high() || fstep_t120() || fstep_var120()) { int t = (present_itv(o) * mtl_link_rate() + 119) / 120; return mtl_link_wait_ticks(t < 1 ? 1 : t, timeout_ns); }
     int hz = link_target_hz(), rate = mtl_link_rate();
     if (hz) {
         pthread_mutex_lock(&acq_mu);
@@ -3846,7 +3848,7 @@ static int link_wait(const win_t *o, uint64_t timeout_ns) {
 static uint64_t present_period(const win_t *o) {
     present_cfg(o);
     mtl_set_present_cap_fps(fps_present_cap());
-    if (atomic_load(&g_variable_due)) return 1000000000ull / 60;
+    if (atomic_load(&g_variable_due)) { int c = fps_step_cap(); return 1000000000ull / (uint64_t)(c >= 60 ? c : 60); }
     int v = nvn_vrr_fps(), was = atomic_load(&g_game_itv);
     if (v && g_hz > 0) {
         if (was != 1) { atomic_store(&g_game_itv, 1); atomic_store(&g_itv2_since, 0); }   // VRR: the interval the game left set does not count (no 30 Hz link)
@@ -3938,18 +3940,19 @@ static void fstep_tick(const win_t *o, int c) {
     if (state && dm_fps_variable) {
         int movie = __atomic_load_n((uint32_t *)(state + 4), __ATOMIC_RELAXED);
         static double remainder;
-        int elapsed = c == 60 && !fixed && !movie && !dm_detclock_enabled();
+        int elapsed = (c == 60 || (c == 120 && fstep_var120())) && !fixed && !movie && !dm_detclock_enabled();
         int was = atomic_load(&g_variable_due) != 0;
         if (elapsed != was)
-            LOG("[nvn] frame step: %s at present %llu", elapsed ? "measured frame intervals, cap 60 fps" : "integer steps", (unsigned long long)o->presents);
+            LOG("[nvn] frame step: %s%d fps at present %llu", elapsed ? "measured frame intervals, cap " : "integer steps, cap ", c, (unsigned long long)o->presents);
         if (elapsed) {
             int step;
             float ratio = nvn_fstep_elapsed(span, settled || !was, &remainder, &step);
             __atomic_store_n((uint32_t *)(state + 0x20), (uint32_t)(step * kv), __ATOMIC_RELAXED);
+            nvn_fstep_total_add(state, ratio);
             nvn_fstep_publish(state, ratio, (uint32_t)step);
-            atomic_store(&g_fs_k, kv);
+            atomic_store(&g_fs_k, fstep_hz() / c);   // ticks per frame at the cap: 1 at 60 or 120 on their own clocks, 2 for 60 on the 120 Hz clock
             if (atomic_exchange(&g_fs_fine, 0)) mtl_set_fstep_fine(0);
-            const uint64_t period = 1000000000ull / 60;
+            const uint64_t period = 1000000000ull / (uint64_t)c;
             // Keep the timer on its cadence. macOS woke the 60 Hz sleep 2 ms late
             // on the Great Plateau. Rebasing every deadline on that wake capped a light scene at 54 fps.
             // Work and receipt waits advance the deadline in full. A missed period starts afresh.

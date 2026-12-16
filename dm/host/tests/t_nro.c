@@ -44,11 +44,13 @@ static void fps_variable(void) {
     setenv("DM_VARIABLE_STEP", "1", 1); dm_fps_state_apply();
     assert(dm_fps_variable && !page_target(page + FSTEP_RATIO_OFF) && !page_target(page + FSTEP_LATCHED_OFF));
     assert(!page[FSTEP_VARIABLE_SIZE - 1]);
+    setenv("DM_FPS_TARGET", "120", 1); dm_fps_state_apply();   // 120: measured intervals up to the screen's rate when the profile's fps_max allows it, else 60
+    assert(dm_fps_variable && page_target(page) == (DM_GAME_FPS_MAX >= 120 ? 120 : 60));
     setenv("DM_FPS_TARGET", "30", 1); dm_fps_state_apply(); assert(!dm_fps_variable);
     m.fstep_variable = 0; install_fps_state(&m);
     setenv("DM_FPS_TARGET", "60", 1); dm_fps_state_apply(); assert(!dm_fps_variable);
     unsetenv("DM_VARIABLE_STEP"); unsetenv("DM_FPS_TARGET"); dm_fps_state = NULL; g_fps_mod = NULL;
-    puts("elapsed-time clock requires a matching build and explicit opt-in at 60 fps: OK");
+    puts("elapsed-time clock requires a matching build and explicit opt-in at 60 fps (120 where fps_max allows): OK");
 }
 
 // ALIAS_CUT rows in fixups.tsv: restored at load on a 64 GB Mac alias region, kept under a smaller DM_ALIAS_SIZE or DM_KEEP_ALIAS_CUTS=1, and fail-closed on byte mismatch.

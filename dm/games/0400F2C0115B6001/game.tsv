@@ -23,6 +23,11 @@ modules	main subsdk0 sdk
 romfs_marker	Event/Movie/Dm_ZN_0033_PreRender.webm
 zip_store	.bwav:.png:.webm:.zs:.metallib
 
+# ---- Frame rate ----
+# The game's own frame logic by default. DM_FPS_TARGET 30 or 60 steps it in whole vsyncs from the host; with DM_VARIABLE_STEP=1 and a target of 60 or 120 the step is the time
+# each frame took, up to that cap (120 on a 120 Hz screen; patches.py: the physics step is held to at least 1/240 s). Game speed checked at both caps by the game-time record
+fps_max	120
+
 # ---- Graphics ----
 # as the Switch 1 profile (0100F2C0115B6000): the game fills ASTC terrain arrays with no flush at all.
 # Not tested without it on this program.
