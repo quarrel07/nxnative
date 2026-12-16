@@ -85,6 +85,11 @@ private func gzipTest(_ text: String) -> Data {
         m.values["DM_RUMBLE"] = "0"
         expect(!m.rows(in: "Controls").contains { $0.env == "DM_RUMBLE_GAIN" }, "a sub-setting is hidden while its setting is off")
         expect(m.rows(in: "Controls").contains { $0.env == "DM_RUMBLE" }, "the setting it depends on stays drawn")
+        for (fps, shown) in [("60", true), ("120", true), ("30", false)] {   // needs=DM_FPS_TARGET=60|120: drawn at either value
+            m.values["DM_FPS_TARGET"] = fps
+            expect(m.rows(in: "Game").contains { $0.env == "DM_VARIABLE_STEP" } == shown, "Variable frame rate at \(fps) fps is " + (shown ? "drawn" : "hidden"))
+        }
+        m.values["DM_FPS_TARGET"] = file.settings.first { $0.env == "DM_FPS_TARGET" }!.def
         m.values["DM_RUMBLE"] = "1"
         let viewportPicks = ["DM_VIEWPORT_CUSTOM": "1", "DM_VIEWPORT_SCALE": "0.60", "DM_VIEWPORT_X": "-1.00", "DM_VIEWPORT_Y": "0.50"]
         for (key, value) in viewportPicks {

@@ -63,6 +63,22 @@ class FrameRateOption(unittest.TestCase):
                     self.assertEqual(rows['DM_FPS_TARGET']['options'], [['30', '30 fps'], ['60', '60 fps']], (gid, platform))
                     self.assertEqual(rows['DM_FRAMEGEN']['needs'], 'DM_FPS_TARGET=30', (gid, platform))
 
+    def test_game_own_frame_rate_where_the_profile_has_no_target(self):
+        """A game whose frame step stub can step by measured time (FRAME_STEP_VARIABLE) and whose profile leaves the step to the game (fps_target 0, Tears of the Kingdom on Switch 2)
+        gets the Frame rate row with Game's own first and as the default, and Variable frame rate at 60 or 120"""
+        with tempfile.TemporaryDirectory() as tmp, patch.object(settings.nacp, 'languages', return_value=['en-US']):
+            p = Path(tmp) / 'main.fixups.tsv'
+            for header, has in [('# FPS_STATE_OFF\t0x3c34000\n# FRAME_STEP_VARIABLE\t1\n', True), ('# FPS_STATE_OFF\t0x3c34000\n', False)]:
+                p.write_text(header)
+                for platform in ('ios', 'mac'):
+                    with patch.dict(settings.os.environ, {'SETTINGS_PLATFORM': platform, 'GFXAPI': 'nvn'}):
+                        rows = {s['env']: s for s in settings.build('0400F2C0115B6001', tmp, 'unused')['settings']}
+                    self.assertEqual('DM_FPS_TARGET' in rows, has, (header, platform))
+                    if not has: continue
+                    self.assertEqual(rows['DM_FPS_TARGET']['default'], '0', platform)
+                    self.assertEqual(rows['DM_FPS_TARGET']['options'], [['0', "Game's own"], ['30', '30 fps'], ['60', '60 fps'], ['120', '120 fps']], platform)
+                    self.assertEqual(rows['DM_VARIABLE_STEP']['needs'], 'DM_FPS_TARGET=60|120', platform)
+
 class UpscalerSetting(unittest.TestCase):
     def test_only_for_games_naming_their_upscaler(self):
         with tempfile.TemporaryDirectory() as tmp,patch.object(settings.nacp,'languages',return_value=['en-US']):

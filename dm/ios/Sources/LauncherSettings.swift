@@ -107,14 +107,14 @@ final class LauncherModel: ObservableObject {
     var sections: [String] {
         settings.reduce(into: []) { if !$0.contains($1.sectionTitle) { $0.append($1.sectionTitle) } }
     }
-    // A row with "needs" is a sub-setting of the row it names: drawn only while that setting has that value, so a
+    // A row with "needs" is a sub-setting of the row it names: drawn only while that setting has that value (one of them, for <a>|<b>), so a
     // setting that cannot do anything is not offered (an upscaler's detail with the upscaler off, rumble strength
     // with rumble off). A row naming a setting this game does not have stays drawn, as it has nothing to hide behind
     func visible(_ s: Setting) -> Bool {
         guard let n = s.needs, let eq = n.firstIndex(of: "=") else { return true }
         let key = String(n[n.startIndex..<eq]), want = String(n[n.index(after: eq)...])
         guard let v = values[key] else { return true }
-        return v == want
+        return want.split(separator: "|", omittingEmptySubsequences: false).contains { $0 == v }
     }
     func rows(in section: String) -> [Setting] { settings.filter { $0.sectionTitle == section && visible($0) } }
     // The Mac window: Basic settings first, then Advanced settings, each in the list's sections and order

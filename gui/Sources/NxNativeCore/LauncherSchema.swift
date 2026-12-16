@@ -100,14 +100,14 @@ public struct LauncherSetting: Decodable, Identifiable, Sendable, Equatable {
         }
     }
 
-    /// Evaluates the optional `needs` dependency (`<VAR>=<value>`).
+    /// Evaluates the optional `needs` dependency (`<VAR>=<value>`, or `<VAR>=<a>|<b>` for any of several values).
     /// A row naming a variable not present in the game's settings stays visible.
     public func isVisible(given values: [String: String]) -> Bool {
         guard let needs, let eq = needs.firstIndex(of: "=") else { return true }
         let depKey = String(needs[..<eq])
         let expected = String(needs[needs.index(after: eq)...])
         guard let current = values[depKey] else { return true }
-        return current == expected
+        return expected.split(separator: "|", omittingEmptySubsequences: false).contains { $0 == current }
     }
 
     /// Formats a range value as percentage and, when `base` is available, pixel resolution.

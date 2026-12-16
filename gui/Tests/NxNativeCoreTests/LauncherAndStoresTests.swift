@@ -74,6 +74,12 @@ final class LauncherAndStoresTests: XCTestCase {
         XCTAssertTrue(rumbleGain.isVisible(given: ["DM_RUMBLE": "1"]))
         XCTAssertFalse(rumbleGain.isVisible(given: ["DM_RUMBLE": "0"]))
         XCTAssertTrue(rumbleGain.isVisible(given: [:]))
+
+        let variable = try JSONDecoder().decode(LauncherSetting.self, from: Data(#"{"env": "DM_VARIABLE_STEP", "kind": "toggle", "section": "Game", "label": "Variable frame rate", "note": "", "default": "0", "needs": "DM_FPS_TARGET=60|120", "on": "1", "off": "0"}"#.utf8))
+        XCTAssertTrue(variable.isVisible(given: ["DM_FPS_TARGET": "60"]))
+        XCTAssertTrue(variable.isVisible(given: ["DM_FPS_TARGET": "120"]))
+        XCTAssertFalse(variable.isVisible(given: ["DM_FPS_TARGET": "30"]))
+        XCTAssertFalse(variable.isVisible(given: ["DM_FPS_TARGET": "0"]))
     }
 
     func testPreferencesStoreRoundTripAndDefaultRemoval() {
