@@ -54,8 +54,8 @@ BINDING = [
 # (main+0x1015a04: +0x6e30 and +0x6e40; every render target sized from the docked size reads +0x6e30), the window textures (main+0x101dbe0), the crop set when
 # the mode turns docked (main+0x10237d8, through main+0x10238c0), the docked viewport (1920.0x1080.0, main+0x1019808) and scissor (main+0x1019820), and four
 # full-screen textures (main+0x913a10, +0x913a68, +0x913ab0, +0x913af8, through main+0x1022be0). Each becomes the scaled size; handheld (1280x720) is not scaled.
-# The docked 3D size, which the game keeps below the output by its dynamic-resolution level, becomes the scaled output size (see "The 3D size").
-# Each side is rounded to a multiple of 4. A scale of 1.0 or less, or none written, keeps the game's own sizes.
+# The docked 3D size, which the game keeps below the output by its dynamic-resolution level, becomes the scaled output size unless DM_DYNAMIC_RESOLUTION is on
+# (see "The 3D size"). Each side is rounded to a multiple of 4. Otherwise a scale of 1.0 or less, or none written, keeps the game's own sizes.
 # Up to 3.1 (5952x3348); 2.0 = 3840x2160, 1.5 = 2880x1620.
 from nso_asm import ADRP, B
 import struct
@@ -115,8 +115,9 @@ def render_size(ctx):
     # works out height = 1080 - 36 x level and width = height x 16/9, stores them as the docked 3D size (+0x6e40/+0x6e44, level at +0x6e4c) when the
     # mode at +0x56a8 is docked (else the handheld one, +0x6e38/+0x6e3c), then resizes every 3D target to it (each clamps to the size it was made at,
     # main+0x1026ee0). Docked it runs with level 8: 1408x792, the size every 3D target was traced being created at (DM_NVN_SIZECALL, 2.0 run).
-    # Above a scale of 1.0 the docked 3D size is the scaled output size, 1920x1080 x the host's render scale (2.0: 3840x2160), so the 3D is drawn at
-    # the full output resolution; handheld and a scale of 1.0 or less keep the game's sizes. mov w11,#0x6e4c at main+0x1023d5c (docked branch,
+    # With DM_DYNAMIC_RESOLUTION off (the default, state +0x40 0) the docked 3D size is the scaled output size, 1920x1080 x the host's render scale above 1.0
+    # (2.0: 3840x2160) and 1920x1080 at 1.0 or less, so the 3D is drawn at the full output resolution whatever the level. With it on, the level's size
+    # x the scale above 1.0 (the game's own size at 1.0 or less): the game lowers it under load. Handheld keeps the game's sizes. mov w11,#0x6e4c at main+0x1023d5c (docked branch,
     # w10 = width, w8 = height) branches to the stub, which runs it and comes back to main+0x1023d60.
     def above_one(n, body):   # runs body (n words) only when the host's scale is above 1.0 (writes x17, s16, s17 and the flags)
         emit(ADRP(17, here(), ctx.state))
@@ -126,14 +127,23 @@ def render_size(ctx):
         body()
         assert here() - ble == (n + 1) * 4, 'docked 3D size stub: b.le must land right after the body'
 
-    stub(0x1023d5c, [0x528dc98b], 0x1023d60, 'docked 3D size (dynamic-resolution level) -> the scaled output size',
-         lambda: (above_one(24, lambda: (emit(mov(10, w0)), scale(10), emit(mov(8, h0)), scale(8))), emit(0x528dc98b)))
-    # The setup step main+0xab00 writes the first docked 3D size (1408x792, +0x6e40) before any level is set: the same size, so it matches.
+    def size_3d():   # DM_DYNAMIC_RESOLUTION off (state +0x40 0): the scaled output size (1920x1080 at 1.0 or less); on: the game's level size x the scale
+        emit(ADRP(17, here(), ctx.state)); emit(0xb9404230)   # ldr w16,[x17,#0x40]
+        cbnz = here(); emit(0x35000010 | 26 << 5)                         # cbnz w16,on (past the 24 words and the b below)
+        emit(mov(10, w0)); scale(10); emit(mov(8, h0)); scale(8)
+        emit(B(here(), here() + 23 * 4))                                  # b past the 22 words of on
+        assert here() - cbnz == 26 * 4, 'docked 3D size stub: cbnz must land on the on path'
+        scale(10); scale(8)
+        assert here() - cbnz == 48 * 4, 'docked 3D size stub: b must land after the on path'
+    stub(0x1023d5c, [0x528dc98b], 0x1023d60, 'docked 3D size (dynamic-resolution level) -> the scaled output size, or with DM_DYNAMIC_RESOLUTION the level size x the scale',
+         lambda: (size_3d(), emit(0x528dc98b)))
+    # The setup step main+0xab00 writes the first docked 3D size (1408x792, +0x6e40) before any level is set, and the 3D targets are made at it: it is the
+    # scaled output size at every scale (1920x1080 at 1.0 or less), the largest the level can set, so the level is not held below it.
     # mov x8,#1408 at main+0xab44 branches to the stub, which comes back to the game's adrp at main+0xab48; its movk x8,#792,lsl #32 at main+0xab50
     # becomes a nop (the stub makes all of x8)
     site(0xab50, _le([0xf2c06308]))
-    stub(0xab44, [0xd280b008], 0xab48, 'first docked 3D size (1408x792) -> the scaled output size',
-         lambda: (emit(0xd280b008), emit(0xf2c06308), above_one(25, lambda: packed(8))))   # mov x8,#1408; movk x8,#792,lsl #32
+    stub(0xab44, [0xd280b008], 0xab48, 'first docked 3D size (1408x792) -> the scaled output size (1920x1080 at 1.0 or less)',
+         lambda: packed(8))
     put(0xab50, [0xd503201f], '[local render scale] the stub makes the first docked 3D size: nop')
 
     # The light tiles. The game culls its lights in 64-pixel screen tiles (the compute pass at main+0x1005dc4 dispatches one group a tile) and sizes
@@ -238,15 +248,56 @@ def render_size(ctx):
     # minus one only once that frame's CPU time is under 13.33 ms and its GPU time under 14.17 ms (main+0xcecc, main+0xcefc), clamped between the
     # scene's floor (+0x4e2, main+0x858250) and a ceiling (+0x4e3, 1 in play, main+0x85820c). The game advances by that step, so it keeps real time
     # when frames are late, and main+0x17830 also makes it the present interval (step + 1): one long frame (a 33 ms hitch) holds every frame for
-    # two vsyncs, 30 fps, until both times are back under budget (20 switches in 105 s of Andy's play at 2.0). Behavior here: the game keeps its
+    # two vsyncs, 30 fps, until both times are back under budget (20 switches in 105 s of play at 2.0). Behavior here: the game keeps its
     # step (game speed as before: a 0.5 s walk under a load of 27 fps covers the same ground), and frames are presented as soon as they are ready
     # (present interval 1): no 30 fps hold. add w9,w9,#1 at main+0x17834 becomes mov w9,#1.
     site(0x17834, _le([0x11000529]))
     put(0x17834, [0x52800029], '[local frame pacing] no 30 fps hold after a long frame: present interval 1 (the game keeps its frame step)')
 
+    # Measured frame intervals (DM_VARIABLE_STEP=1 with DM_FPS_TARGET 60 or 120). The game's clock (main+0x17e30, once per update) has two modes: the flag at
+    # main+0x1cc6e78, set at start (main+0xfd3964) and never cleared, makes each update's step the constant 1/60 s at +0x1cc6e80; without it the step is the time since the
+    # previous update. The step goes to +0x1cc6e88 (read by about 600 places, the physics step among them) after the game's clamp to [0, 1/15 s] at main+0x17e58.
+    # About 150 places read the fixed step +0x1cc6e80 itself and about 80 its rate +0x1cc6e7c (60.0), as the step of the update they run in (a timer adding it each update at
+    # main+0x3b2f2c, a speed times it at main+0x1e4354): in the game's fixed mode the three always agree, so under measured intervals they are kept equal to the step.
+    # With the host's measured intervals (state +0x300 nonzero) each update takes the time since its previous one from the host's running total (+0x310, 30 Hz units;
+    # its mark at +0x318), held to 1/240 s .. 250 ms (a longer gap, a pause or a load, is one 1/60 s step), and adds it to the game-time record (+0x18, seconds).
+    # Integer steps or target 0 (+0x300 0) keep the game's own 1/60 s. ldrb w8,[x8,#0xe78] at main+0x17e48 branches to the stub.
+    site(0x17e48, _le([0x3979e108]))
+    s = here(); emit(0x3979e108); emit(ADRP(16, here(), ctx.state)); emit(ADRP(15, here(), 0x1cc6000))
+    for w in (0xb9400211, 0x340003d1,                          # ldr w17,[x16]; cbz w17,own        target 0: the game's own
+              0xb9430211, 0x34000391,                          # ldr w17,[x16,#0x300]; cbz w17,own  no measured intervals
+              0xfd418a05, 0xfd418e06, 0x1e6638a7,              # d5 = total; d6 = mark; d7 = total - mark
+              0x1e681003, 0x1e6348e4, 0x1e63d003, 0x1e635884,  # d4 = clamp(d7, 0.125, 7.5)
+              0x1e6c1002, 0x1e6320e0, 0x1e64cc44,              # over 7.5: d4 = 0.5
+              0x1e6428c2, 0x1e62cca7, 0xfd018e07,              # mark = over 7.5 ? total : mark + step
+              0x1e67d003, 0x1e631884,                          # d4 = step / 30 s
+              0x1e624080, 0xbd4e85e1, 0x1e215800, 0x1e22c004,  # s0 = min(step, the game's largest, 1/15 s); d4 = s0
+              0xfd400e03, 0x1e642863, 0xfd000e03,              # game seconds += s0
+              0xbd0e81e0, 0x1e2e1001, 0x1e201821, 0xbd0e7de1): # the fixed step +0xe80 = s0 and the rate +0xe7c = 1 / s0, as the game keeps them (equal to the step)
+        emit(w)
+    emit(B(here(), 0x17e58))                                   # the game's clamp and store
+    assert here() - s == 34 * 4, 'game clock stub: the cbz must land on own'
+    for w in (0x52911130, 0x72a79110, 0xb90e81f0,              # own: +0xe80 = 1/60 s (0x3c888889) and +0xe7c = 60.0, the values the game sets at start and never changes
+              0x52a84e10, 0xb90e7df0,
+              0x37000048):                                     # tbnz w8,#0 (the game's fixed mode)
+        emit(w)
+    emit(B(here(), 0x17f0c)); emit(B(here(), 0x17e50))         # the measured time since the last update; else the fixed step
+    put(0x17e48, [B(0x17e48, s)], '[local] game clock: the step is the measured frame interval from the host (DM_VARIABLE_STEP), else the game\'s own 1/60 s')
+    # With measured intervals every update is drawn and presented: the frame pacer's step (main+0xca44, +0x4e0: updates whose drawing is skipped to catch up after a
+    # late frame, +0x4e1: the present interval) is 0, since the step already covers the time that passed. strb w9,[x23,#0x4e1] at main+0xcb24 branches to the stub
+    site(0xcb24, _le([0x391386e9]))
+    s = here(); emit(ADRP(16, here(), ctx.state))
+    for w in (0xb9430211, 0x34000051, 0x2a1f03e9, 0x391386e9):   # ldr w17,[x16,#0x300]; cbz w17,+2; mov w9,wzr; strb w9,[x23,#0x4e1]
+        emit(w)
+    emit(B(here(), 0xcb28))
+    put(0xcb24, [B(0xcb24, s)], '[local] frame pacer: no skipped drawing under measured frame intervals (DM_VARIABLE_STEP)')
+    ctx.capabilities.add('FRAME_STEP_VARIABLE')
+    ctx.capabilities.add('DYNAMIC_RESOLUTION')
     ctx.render_scale = 3.1   # the largest scale the stubs take (5952x3348): from 3.11 on the render-target pool's size no longer fits the game's 32 bits
 
 
 FRAME_STEP = {'909e904af78ac1b8deefe97ab2ccdb51': render_size}
 BINDING.append({'what': 'render size by the host render scale', 'now': 'build', 'goal': 'build', 'purpose': 'rendering',
                 'why': 'six 1920x1080 constants of this build; a local experiment, kept to the build it was checked on'})
+BINDING.append({'what': 'game clock from measured frame intervals and no skipped drawing (DM_VARIABLE_STEP)', 'now': 'build', 'goal': 'build', 'purpose': 'frame rate',
+                'why': "the game clock's mode test and the frame pacer's step store at fixed places of this build"})

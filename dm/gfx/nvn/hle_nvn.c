@@ -3699,7 +3699,8 @@ int nvn_fps_high_now(void) { return atomic_load(&g_fs_k) == 1 ? 120 : 60; }   //
 // waits for the next vblank each frame is held to the event's rate whatever the present cap: Unity's NVN device waits until its vblank time (set from the event) passes
 // (The Rogue Prince of Persia: main+0x14f65f0), so at 120 every frame came two ticks late and the hold fell back to 60. The hold's trial at 120 must already have the event at 120
 static int native_120(void);
-int nvn_vsync_hz(void) { return (fps_high() && atomic_load(&g_fs_k) == 1 && atomic_load(&g_high_cap) == 120) || native_120() ? 120 : 60; }
+// Measured frame intervals at a 120 cap count too: Link's Awakening waits for the vsync event every frame, so a 60 Hz event held it at 60
+int nvn_vsync_hz(void) { return (fps_high() && atomic_load(&g_fs_k) == 1 && atomic_load(&g_high_cap) == 120) || native_120() || (fstep_var120() && fps_step_cap() == 120) ? 120 : 60; }
 // Host VRR (DM_VRR=0/off, 1/auto, force; off by default): a Switch 2 game told that the display supports variable refresh (vi::QueryDisplayVrrSupported, hle_vi.c) asks for a
 // presentation rate between whole vsyncs with vi::SetLayerExtendedSwapInterval(layer, 1, fps) and may leave NVN's present interval at 2 when stepping up out of 30 fps.
 // While a rate is set it replaces the present interval: present_period is 1 / fps, nvn_game_fps stays 60 (no 30 Hz link), and link_ready / link_wait pace acquires in fractional ticks

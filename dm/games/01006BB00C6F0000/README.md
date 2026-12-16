@@ -27,6 +27,20 @@ Game-specific findings; the general host changes they led to are listed under [F
 - **Copies a blit cannot do** (`copy_t2t_draw`): RG11B10F → RGBA16F every frame, half-size depth-stencil copies (depth and stencil written from a fragment shader, stencil through `[[stencil]]` export from an `X32_Stencil8` view), and a scaled `MIRROR_Y` copy of the frame to 1280×720 RGBA8. Each is one render pass per layer.
 - Uniform updates inside a pass no longer end it: about 15% less attachment traffic on the Mac.
 
+## Frame rate
+
+- **The game's clock.** Each update runs the clock at `main+0x17e30`. A flag set at start (`main+0xfd3964`, never cleared) keeps the step at the constant 1/60 s (`main+0x1cc6e80`); the step goes to `main+0x1cc6e88` (about 600 readers, the physics step among them) after the game's clamp to 0..1/15 s. About 150 places read the 1/60 s constant itself and about 80 the rate beside it (60.0, `main+0x1cc6e7c`); in the game's own mode the three always agree. The frame pacer (`main+0xca44`) counts vsync events: after a late frame it skips the drawing of the next updates (`+0x4e0`) so game time catches up. The main loop waits for the vsync event every frame.
+- **Default (target 0): unchanged.** The game's own 1/60 s step. Headless at render scale 2.0 on an M4 Max: 60.0 updates a second, game time 1.000 of real time (22 s of beach play).
+- **Measured frame intervals** (`DM_VARIABLE_STEP=1` with `DM_FPS_TARGET` 60 or 120; `fps_max 120`): each update takes the time since its previous one from the host's running total (state `+0x310`), held to 1/240 s .. 1/15 s, and the 1/60 s constant and its rate follow that step as they do in the game's own mode. Drawing is never skipped in this mode. The vsync event runs at 120 Hz while the 120 cap holds (`nvn_vsync_hz`, `hle_nvn.c`); at 60 Hz the game stayed at 57 updates a second with a 120 cap.
+- **Measured** (headless on an M4 Max, render scale 2.0 with HDR, 16x filtering and present snapshots, 22 s of beach play with walking, seconds holding a screenshot left out): cap 120: 118.0 updates a second, game time 0.998 of real time; cap 60: 58.9 updates a second, 0.996. Link walks the same distance for the same held stick at 60 and 120 (screenshots at the same wall times).
+- **Not checked yet:** a window on a 120 Hz screen; whether waves, enemies and animations keep their speed at 120 (their phase differs between runs, as the runs start at different game times); integer per-update counters in the game's code (any that count updates rather than time run twice as fast at 120); event scenes and menus at 120.
+
+## Resolution
+
+- **The 3D size.** Docked, the game sets its 3D size from a dynamic-resolution level (`main+0x1023ce0`: height 1080 - 36 x level, width 16:9) and makes its 3D targets at the first size it writes (`main+0xab00`, 1408x792).
+- **Current: dynamic resolution off (the default) holds the selected size**: 1920x1080 x the render scale (3840x2160 at 2.0), and 1920x1080 at 1.0 or less, whatever the level. `DM_DYNAMIC_RESOLUTION=1` lets the level lower it: the level's size x the scale above 1.0, the game's own size at 1.0 or less. The 3D targets are made at the full size at every scale, so the level can reach it.
+- **Measured** (size read from the graphics system `+0x6e40` once a second over each 86 s run): scale 2.0 held 3840x2160 at 60 and at 120 fps, with dynamic resolution off and on (on: the level stayed at full size on the beach); scale 1.0 held 1920x1080.
+
 ## Audio and movies
 
 - **Resolved: no music and no sound effects, only the movies' sound** (the log repeated `audren: first-frame commands …` every frame and never printed `DeviceSink inputs`). SDK 8 numbers the DSP commands differently: its command list goes 4×6, 7×24, 11×2, 16×1, 21×1 where SDK 20's goes 7×6, 11×24, 15×2, 20×1, 25×1, and the output command (DeviceSink, the same 0x148-byte layout with device name `MainAudioOut`, six inputs) is 0x10, not SDK 16's 0x13. When the expected ID is missing from the first full command list, `capture` in `hle_audren.c` takes the one 0x148-byte command with 1 to 6 inputs as the sink and logs the ID it adopted.

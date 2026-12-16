@@ -33,6 +33,11 @@ mem_stack	0x10000000
 # The Switch's pool (0xCD500000) + room for the local render scale's graphics heap (0x114600000, patches.py nninitStartup)
 app_pool	0x1E1B00000
 
+# ---- Frame rate ----
+# The game's own frame logic by default (an update of 1/60 s each, drawing skipped after a late frame). With DM_VARIABLE_STEP=1 and a target of 60 or 120 the step is the time
+# each frame took, up to that cap (patches.py: the game's clock and frame pacer)
+fps_max	120
+
 # ---- Shader split (shader_split.py) ----
 shader_groups	/region_common/shader/=shader /region_common/effect/=effect /ui/=layout
 shader_note	Link's Awakening shaders
