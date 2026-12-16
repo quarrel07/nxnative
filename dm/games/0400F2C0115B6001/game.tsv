@@ -37,13 +37,12 @@ gpu_ts	submission
 # ---- Memory ----
 # The NPDM declares 72 MB of system resource (virtual address memory), and nninitStartup asks for a 7.88 GB heap (0x1f8a00000).
 # The heap check sized the heap region for it; in its first 15 s in nnMain the game's address regions reach alias +1.09 GB of the 4.38 GB alias region.
-# [local 4K experiment] 1 GB more heap region and 1 GB more pool: the game sizes its heap as the pool less 1.05 GB, and the render-target heap
-# (DynamicTextureAllocatorMem, raised in the RomFS overlay from 208 MB to 832 MB) needs the room
-mem_reserve	0x378000000
+# [local, render scales up to 3.0] 5 GB more heap region and pool than the Switch 2's 9 GB pool: the game sizes its heap as the pool less 1.05 GB, and the render-target
+# heap (DynamicTextureAllocatorMem, raised by byml_defaults.tsv from 208 MB to 1.8 GB) needs the room. With an 11 GB pool a small allocation failed at the start (main+0xe1aa4)
+mem_reserve	0x478000000
 mem_alias	0x118000000
 mem_stack	0x10000000
-# the Switch 2's 9 GB application pool
-app_pool	0x280000000
+app_pool	0x380000000
 sys_resource	0x4800000
 
 # ---- Shader split ----
