@@ -22,7 +22,15 @@ The game sets present interval 1 itself, so it presents at 60 Hz with no frame-s
 - **Sizes:** with the local 3840x2160 canvas, the view size function (`main+0x868214`) gives the scene targets 2560x1440 × `DM_RENDER_SCALE` (view scale 2/3 of the canvas): 3328x1864 at 1.3. The game draws only part of each target. The drawn size comes from the scene's dynamic resolution: `main+0x2da270` copies it each frame from a rect the game keeps per view (`main+0x2e0618` converts it to whole pixels). At 1.3 it moved between 1928x1080 and 3328x1864 and stayed mostly at 1928x1080 (watch on that size, 2026-12-15). At 1.0 it drew 1600x896 of 2560x1440.
 - **What drives it:** the GPU time the game reads from its timestamp reports. With `DM_NVN_GPU_TS=submission` (all reports in a submission share one time) it drew the full 3328x1864 at 1.3, and the frame time was steadier than with the default segment times: p95 17.5–17.7 ms against 21.6–25.6 ms, p50 16.6 ms in both (M4 Max, from frame 6600). So the default timestamps make the game read its GPU work as longer than its budget. Why is not found.
 - **Not it:** the Switch 1 version's dynamic multiplier in the view size function (`[x7]` entries of 0x588 bytes, factor at +0x28) is off in this version (flag +0x1c bit 0 clear), so the local "dynamic resolution only at 1.0" stub never runs.
-- **Open:** the measurements at 1.0 and 1.5 with full-size drawing ran while another job kept the Mac at about 50% idle, and both held 30 fps even at 1.0. They need a rerun on an idle Mac.
+- **Measured with `DM_NVN_GPU_TS=submission`** (M4 Max, 78–95% idle before each run, the survey route from a copy of the player's save, 170 s each, 2026-12-15):
+
+  | Render scale | Drawn size | GPU p50 / p95 | Frame time in play |
+  |---|---|---|---|
+  | 1.0 | 2560x1440 | 9.4 / 10.5 ms | 60 fps, p95 17.6–17.8 ms after frame 6300 |
+  | 1.3 | 3328x1864 | 10.8 / 11.1 ms | 60 fps to frame 8700, then p95 33–34 ms |
+  | 1.5 | 3840x2160 | 13.5 / 14.0 ms | 30 fps throughout, from the title on |
+
+- **The 30 fps steps are the game's own:** it sets present interval 2 itself (`main+0x2c1e2a8`), 10 times at 1.0, 9 at 1.3 and 3 at 1.5, where it stayed at 2. At 1.5 the GPU's 13.5 ms is under a 60 Hz frame, so what the game decides from is not found yet.
 
 ## Files and shaders
 
