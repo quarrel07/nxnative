@@ -46,6 +46,7 @@ import basil_defaults
 import feral_defaults
 import gro_defaults
 import ini_defaults
+import byml_defaults
 import kt_defaults
 import ue3_defaults
 import proc_group   # a tool's run in a process group of its own, stopped whole
@@ -1996,6 +1997,7 @@ def packed_romfs(repo, game, app, *, trinity_overlay=None, source=None):
     for name, adapter, path in (('feral_defaults.tsv', feral_defaults, feral_defaults.PATH),
                                 ('kt_defaults.tsv', kt_defaults, kt_defaults.PATH),
                                 ('ini_defaults.tsv', ini_defaults, None),
+                                ('byml_defaults.tsv', byml_defaults, None),
                                 ('basil_defaults.tsv', basil_defaults, None),
                                 ('ue3_defaults.tsv', ue3_defaults, None),
                                 ('gro_defaults.tsv', gro_defaults, None)):
@@ -2055,8 +2057,8 @@ def packed_romfs(repo, game, app, *, trinity_overlay=None, source=None):
             count = len(settings) - (path is None)
             if adapter is ue3_defaults:
                 paths = ue3_defaults.archive_paths(source, settings)
-            elif adapter is ini_defaults:
-                paths = [ini_defaults.config_path(settings)]
+            elif adapter in (ini_defaults, byml_defaults):
+                paths = [adapter.config_path(settings)]
             else:
                 paths = [path if path is not None else basil_defaults.archive_path(settings)]
             for path in paths:

@@ -32,7 +32,7 @@ mem_reserve	0x420000000
 mem_alias	0x200000000
 mem_stack	0x10000000
 # [local 4K experiment] 1 GB more than the Switch 2's 9 GB pool: the game sizes its heap as the pool less 2.8 GB, and the render-target heap
-# (DynamicTextureAllocatorMem, raised in the RomFS overlay to 1.19 GB) needs the room
+# (DynamicTextureAllocatorMem, raised by byml_defaults.tsv to 1.19 GB, which held render scale 3.0) needs the room
 app_pool	0x280000000
 sys_resource	0x3000000
 

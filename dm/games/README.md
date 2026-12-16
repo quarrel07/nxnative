@@ -790,6 +790,8 @@ The packer can apply a title's native settings in a staged RomFS, including for 
 
 `ini_defaults.tsv` names one loose INI file by its RomFS-relative path on the first data row, then lists a unique setting name, its original integer and its new integer on each tab-separated row. The packer validates all settings before staging the changes and accepts already-updated values. [Beyond Good & Evil - 20th Anniversary Edition](0100E0A01DD20000/README.md#frame-rate)
 
+`byml_defaults.tsv` names one BYML file by its RomFS-relative path on the first data row (zstd-compressed when the name ends in `.zs`), then lists a node path (dictionary keys and array indices joined by `/`), its original integer and its new integer on each tab-separated row (`dm/tools/byml_defaults.py`). Only those integers change, in place; the rest of the file stays the game's. [Ocarina of Time](0400486024DEC000/README.md) raises its render-target heap in `System/HeapSize/Product.Nin_Ounce_NVN2.HeapDef.byml.zs` this way, for render scales up to 3.0.
+
 Place a native configuration file that the game optionally reads under `romfs_defaults/`, mirroring its RomFS path. The packer adds it to the staged image when the parent directory exists and the file is absent. A dump that provides its own file keeps that file. [Persona 5 Royal](01005CA01580E000/README.md#frame-rate)
 
 1. **Survey.** Run `scripts/build_ipa_from_nsp.py` on the game's NSP folder. Without a profile it extracts only the code modules and a RomFS list, then writes `<NSP folder>/<title ID>_survey/survey.md`. The survey covers modules and build IDs, SDK, engine and graphics API markers, RomFS containers, the rewrite-site census, and imports compared with the host hooks.

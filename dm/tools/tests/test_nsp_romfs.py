@@ -590,5 +590,66 @@ class UpgradeSplit(unittest.TestCase):
             self.assertFalse(botw_keep)
 
 
+def byml(sizes):
+    """A little-endian BYML version 7 document {Heaps: {<name>: {Size: <int>}}} like a HeapDef table (the names sorted, as the key table is)"""
+    names = sorted(sizes)
+    keys = sorted({'Heaps', 'Size', *names})
+    table = bytearray(b'\xc2' + len(keys).to_bytes(3, 'little'))
+    offs, strs = [], bytearray()
+    start = 4 + 4 * (len(keys) + 1)
+    for k in keys:
+        offs.append(start + len(strs)); strs += k.encode() + b'\0'
+    offs.append(start + len(strs))
+    table += struct.pack(f'<{len(offs)}I', *offs) + strs
+    while len(table) % 4: table += b'\0'
+    doc = bytearray(b'YB\x07\x00' + struct.pack('<III', 16, 0, 0)) + table
+    def node(entries):   # entries: [(key, type, value)]
+        at = len(doc)
+        doc.extend(b'\xc1' + len(entries).to_bytes(3, 'little'))
+        for k, t, v in entries: doc.extend(keys.index(k).to_bytes(3, 'little') + bytes([t]) + struct.pack('<I', v))
+        return at
+    leaves = [node([('Size', 0xD1, sizes[n])]) for n in names]
+    heaps = node([(n, 0xC1, o) for n, o in zip(names, leaves)])
+    struct.pack_into('<I', doc, 12, node([('Heaps', 0xC1, heaps)]))
+    return bytes(doc)
+
+
+class BymlDefaults(unittest.TestCase):
+    title = 0x0400F2C0115B6001
+    path = 'System/HeapSize/Product.Nin_Ounce_NVN2.HeapDef.byml.zs'
+
+    def zs(self, data):
+        return nsp.subprocess.run(['zstd', '-c', '-q'], input=data, capture_output=True, check=True).stdout
+
+    def unzs(self, data):
+        return nsp.subprocess.run(['zstd', '-d', '-c', '-q'], input=data, capture_output=True, check=True).stdout
+
+    def rules(self, root, rows):
+        profile = root / 'dm/games' / f'{self.title:016X}'
+        profile.mkdir(parents=True)
+        (profile / 'byml_defaults.tsv').write_text(f'# heap table\n{self.path}\n' + ''.join('\t'.join(map(str, r)) + '\n' for r in rows))
+
+    def test_edits_only_the_named_sizes(self):
+        stock = byml({'DynamicTextureAllocatorMem': 212992, 'Graphics': 403456, 'Other': 7})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.rules(root, [('Heaps/DynamicTextureAllocatorMem/Size', 212992, 2097152), ('Heaps/Graphics/Size', 403456, 2287616)])
+            make_image(root, self.path, self.zs(stock))
+            packed = nsp.packed_romfs(root, root, self.title)
+            self.assertEqual(self.unzs((packed / self.path).read_bytes()), byml({'DynamicTextureAllocatorMem': 2097152, 'Graphics': 2287616, 'Other': 7}))
+            self.assertEqual(self.unzs((nsp.rfs.source(root) / self.path).read_bytes()), stock)
+            self.assertEqual(nsp.packed_romfs(root, root, self.title), packed)   # reused
+
+    def test_unexpected_value_keeps_the_original_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.rules(root, [('Heaps/Graphics/Size', 1, 2)])
+            make_image(root, self.path, self.zs(byml({'Graphics': 403456})))
+            with mock.patch.object(nsp, 'say') as say:
+                self.assertEqual(nsp.packed_romfs(root, root, self.title), nsp.rfs.source(root))
+            self.assertIn('Using the original game image', say.call_args.args[0])
+
+
+
 if __name__ == '__main__':
     unittest.main()
