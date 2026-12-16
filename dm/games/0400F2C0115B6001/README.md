@@ -39,7 +39,17 @@ The game sets present interval 1 itself, so it presents at 60 Hz with no frame-s
   | 1.0 | 12.8 ms | 4.0 ms | 9.4 ms |
   | 1.5 | 17.4 ms | 9.3 ms | 13.5 ms |
 
-  The host's submit (translation, about 6 ms) already overlaps the GPU through segmented submission, so at 1.5 the frame is GPU-bound in a serial chain: about 2 ms of game work, then the GPU's 13.5 ms with the submit inside it, then the next frame. 17.4 ms is over the 16.7 ms frame, so the step to 30 is the game's true reading, and lifting the rule would only give an uneven frame rate. 60 at 1.5 needs the GPU time per frame down by about 1–2 ms.
+  The host's submit (translation, about 6 ms) already overlaps the GPU through segmented submission, so at 1.5 the frame is GPU-bound in a serial chain: about 2 ms of game work, then the GPU's 13.5 ms with the submit inside it, then the next frame. 17.4 ms is over the 16.7 ms frame, so the step to 30 is the game's true reading of the GPU time it was given.
+- **Where the GPU time went at 1.5: the G-buffer pass was split about 20 times a frame.** The material and tree pixel shaders (`ad71818eb0cb6bef` and about 100 others, `material.Product.140` and `tree.Product.140`) store a constant per-object flag (1 or 2) into a storage buffer, and the game puts a barrier (`ORDER_FRAGMENTS | INVALIDATE_TEXTURE`, bits 0x12 or 0x33) between such draws. The host ended the render pass at each of those barriers, so the 4K targets (4–5 colors and depth) were stored and loaded again each time: 3.5 GB of attachment traffic a frame, with a GPU idle gap of 280–460 µs at each split.
+- **Checked before keeping the pass:** with counters in the host over 9,300 frames at 1.5 (311,327 barriers kept, 1.81 million later draws checked), no draw after a kept barrier read the written buffers, and every write went to a storage buffer the host could name. The only later draws that bound them were other flag writers (constant stores, no loads). Two runs are not pixel-identical even with the same build (2.3–2.9 million of 8.3 million pixels differ between two unchanged runs), so a picture comparison cannot prove this; the check is on what each draw binds.
+- **The rule now** (`nvn_mtl.m`, `g_swr`): such a barrier keeps the pass while every write so far went to a named storage buffer, and the pass ends right before the first later draw that binds any of that memory (storage, uniform, vertex, index or indirect buffers), or binds memory the host cannot place. `DM_NVN_SWRITE_KEEP=0` ends the pass at each barrier, as before. Same route, same copy of the save, 120 s each, M4 Max over 90% idle (2026-12-15):
+
+  | Render scale | GPU p50 before / with the rule | Frame time p50 before / with the rule |
+  |---|---|---|
+  | 1.3 | 10.3–10.8 / 9.3–9.9 ms | 16.7 / 16.7 ms |
+  | 1.5 | 13.4 / 11.6 ms | 33.3 (30 fps) / 16.7 ms (60 fps) |
+
+  At 1.5 one window of 300 frames had a p95 of 33.7 ms; the rest stayed at 17.2–17.5 ms. No `[RED]` lines in any run.
 
 ## Files and shaders
 
