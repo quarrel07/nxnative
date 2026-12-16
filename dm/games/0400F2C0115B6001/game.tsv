@@ -31,6 +31,8 @@ fps_max	120
 # ---- Graphics ----
 # as the Switch 1 profile (0100F2C0115B6000): the game fills ASTC terrain arrays with no flush at all.
 # Not tested without it on this program.
+# Timestamp reports: one time for the whole submission. The game's dynamic resolution reads its GPU time from them and kept steadier frames this way (README, Resolution)
+gpu_ts	submission
 
 # ---- Memory ----
 # The NPDM declares 72 MB of system resource (virtual address memory), and nninitStartup asks for a 7.88 GB heap (0x1f8a00000).

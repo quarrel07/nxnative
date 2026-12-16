@@ -193,6 +193,9 @@ def header_multi(progs):
     return '\n'.join(L + [''])
 
 
+GPU_TS = ('submission', 'segment', 'segment_gaps', 'segment_submit_gaps')   # gpu_ts values in nvn_mtl.m ts_mode's order (0-3)
+
+
 def header_one(g):
     """the host's game_profile.h: the profile constants the host uses, as macros"""
     q = lambda s: '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
@@ -210,6 +213,8 @@ def header_one(g):
     if not utp.isdigit(): sys.exit(f"{g.id}: ue_texture_pool must be megabytes (0 = the game's own pool): {utp}")
     ufc = g.get('ue_fps_cvar', 't.MaxFPS')   # the Unreal console variable the host writes fps_target into (hle_fpslock.c; found by name by the rewriter, ue_cvar.py NAMES): a game's own frame limit its settings apply to t.MaxFPS
     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_.]{0,30}', ufc): sys.exit(f'{g.id}: ue_fps_cvar must be a console variable name: {ufc}')
+    gts = g.get('gpu_ts', 'segment')   # what timestamp reports record by default (nvn_mtl.m ts_mode; DM_NVN_GPU_TS overrides): segment, segment_submit_gaps, segment_gaps or submission
+    if gts not in GPU_TS: sys.exit(f'{g.id}: gpu_ts must be {", ".join(GPU_TS)}: {gts}')
     ps = g.get('present_snap', 'off')   # present snapshots by default (nvn_mtl.m mtl_snap_on; DM_PRESENT_SNAP and the iOS launcher's Frame buffering override it): on / off
     if ps not in ('on', 'off'): sys.exit(f'{g.id}: present_snap must be on or off: {ps}')
     if g.get('pso_mtl4', ''): print(f'{g.id}: pso_mtl4 is ignored: Metal 4 pipelines run by default for every NVN game on Mac and iOS (DM_PSO_MTL4=0 turns them off)', file=sys.stderr)
@@ -299,6 +304,7 @@ def header_one(g):
          f'#define DM_GAME_UE_TEXTURE_POOL {int(utp)}',
          f'#define DM_GAME_UE_FPS_CVAR {q(ufc)}',
          f'#define DM_GAME_PRESENT_SNAP {int(ps == "on")}',
+         f'#define DM_GAME_GPU_TS {GPU_TS.index(gts)}',
          *([f'#define DM_GAME_SHARED_FONT_TTF {int(sf == "ttf")}'] if g.get('shared_font', '') else []),   # without the key the host decides by the SDK version (hle_sdk16.c)
          f'#define DM_GAME_PAD_LAYOUT {("simple", "full", "touch").index(pl)}',
          f'#define DM_GAME_OPMODE {int(om == "console")}',

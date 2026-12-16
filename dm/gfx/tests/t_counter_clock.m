@@ -118,6 +118,9 @@ static void check_idle_gaps(ClockDevice *device, ClockHeap *heap) {
 
 int main(void) {
     @autoreleasepool {
+        unsetenv("DM_NVN_GPU_TS");   // the default timestamp mode is the profile's gpu_ts (Tears of the Kingdom on Switch 2: submission, 0; most games: segment, 1)
+        CHECK("without DM_NVN_GPU_TS the profile's gpu_ts decides", ts_mode() == DM_GAME_GPU_TS);
+        g_ts_mode = 1;   // the checks below are of segment times, which any profile can be run with
         ClockDevice *device = [ClockDevice new];
         ClockHeap *heap = [ClockHeap new];
         g_dev = (id<MTLDevice>)device;
