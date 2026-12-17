@@ -31,7 +31,7 @@ fps_max	120
 # ---- Graphics ----
 # as the Switch 1 profile (0100F2C0115B6000): the game fills ASTC terrain arrays with no flush at all.
 # Not tested without it on this program.
-# Timestamp reports: one time for the whole submission. The game's dynamic resolution reads its GPU time from them and kept steadier frames this way (README, Resolution)
+# Timestamp reports: one time for the whole submission, so the game's dynamic resolution, which reads its GPU time from them, keeps the full size. With the player's Dynamic resolution on (DM_DYNAMIC_RESOLUTION=1) the host gives segment times instead, so it can lower it (README, Resolution)
 gpu_ts	submission
 
 # ---- Memory ----

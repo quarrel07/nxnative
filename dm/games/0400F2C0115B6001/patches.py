@@ -51,6 +51,13 @@ out_expect = {0x0: 'd280f00b',    # mov x11,#0x780      canvas width 1920
               0x1c: 'f2c0870b',   # movk x11,#0x438,lsl #32   canvas height 1080
               0x2c: 'f2c0b409'}   # movk x9,#0x5a0,lsl #32    output height 1440
 out_new = {0x0: 0xd281e00b, 0xc: 0xd281e009, 0x1c: 0xf2c10e0b, 0x2c: 0xf2c10e09}   # 3840 / 2160 each
+# Dynamic resolution (DM_DYNAMIC_RESOLUTION, state +0x40, written by the loader). The game's update (1.4.3 main+0x6b8580) answers the scale of the level it picked (w0) and
+# a status byte; on status 0 (a new level) the caller (main+0x6b71e4) stores scale x [+0xe14] / [+0xe10] at +0xe1c, which becomes every view's own scale (view +0x3c30 / +0x3c34,
+# main+0x6b6eb8), and so the size the view size function (main+0x868214) gives the scene's drawn rect. With the switch off (the default, state +0x40 0) that scale is 1.0, the
+# top level: the size the player chose holds. On, the game's own level. The fixed 0.5 / 0.625 scales the caller stores on its other path (main+0x6b78e4, bits 0x30 of +0xdf4) are the game's.
+drs_site = 0x6b71e4
+drs_expect = {drs_site: '1e270000',         # fmov s0,w0   the level's scale
+              drs_site + 0x18: 'bd0e1e60'}  # str s0,[x19,#0xe1c]
 expect = {
     view: ['52a8d008',    # mov w8,#0x46800000 (16384.0)
            '1e240840',    # fmul s0,s2,s4        width x view scale
@@ -74,7 +81,7 @@ def locate(module):
         if got != words: raise MatchError(f'view render size at {at:#x} reads {" ".join(got)}')
     for off, w in out_expect.items():
         if f'{_word(img, out + off):08x}' != w: raise MatchError(f'scene output size at {out + off:#x} reads {_word(img, out + off):08x}')
-    for at, w in {**step_expect, **read_expect}.items():
+    for at, w in {**step_expect, **read_expect, **drs_expect}.items():
         if f'{_word(img, at):08x}' != w: raise MatchError(f'frame step at {at:#x} reads {_word(img, at):08x}')
     return view, 'v0'
 
@@ -196,6 +203,18 @@ def render_size(ctx):
         put(at, [B(at, s)], '[local] integer fade across the 60 Hz ticks the frame crossed')
     ctx.capabilities.add('FRAME_STEP_VARIABLE')
 
+    # dynamic resolution: off (state +0x40 0) the scale is 1.0, the top level; on, the level the game picked (x16 and x17 are not live there)
+    dr = drs_site + o
+    site(dr, _le([drs_expect[drs_site]]))
+    s = here(); emit(0x1e270000); emit(ADRP(16, here(), ctx.state))   # fmov s0,w0 (the game's)
+    for w in (0xb9404211,     # ldr w17,[x16,#0x40]   DM_DYNAMIC_RESOLUTION
+              0x35000051,     # cbnz w17,+2           on: the game's level
+              0x1e2e1000):    # fmov s0,#1.0          off: the top level
+        emit(w)
+    emit(B(here(), dr + 4))
+    put(dr, [B(dr, s)], '[local] dynamic resolution: the top level (1.0) unless DM_DYNAMIC_RESOLUTION is on (the game\'s own level)')
+    ctx.capabilities.add('DYNAMIC_RESOLUTION')
+
     for off, w in out_expect.items():
         site(ou + off, _le([w]))
         put(ou + off, [out_new[off]], '[local 4K output experiment] scene output and 3D canvas 3840x2160')
@@ -212,6 +231,8 @@ BINDING = [
     {'what': 'frame step from the host, measured frame intervals, physics step floor and integer fades (local)', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',
      'why': "the game's frame-rate function, its two fps readers, the physics hand-off and four fades at fixed places of 1.4.3, each word checked before it is replaced; a build whose words differ gets no stub",
      'checked': '1.4.3 main: DM_FPS_TARGET 30 and 60 held 33.3 and 16.7 ms frames with game time at real time; measured intervals at caps 120 and 60 ran 180 s and 120 s with game time 1.000 and 0.999 of real time and no crash (headless)'},
+    {'what': 'dynamic resolution held at its top level unless DM_DYNAMIC_RESOLUTION is on (local)', 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
+     'why': "the store of the dynamic-resolution level's scale after the game's update, at a fixed place of 1.4.3, each word checked before it is replaced; a build whose words differ gets no stub"},
     {'what': "render size from the host's render scale, 3840x2160 output and 3D canvas (local experiment)", 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
      'why': "the view size function and the scene's target sizes at fixed places of this build, each word checked before it is replaced; no build ID is asked for, but a build whose words differ gets no stub; a local experiment"},
 ]

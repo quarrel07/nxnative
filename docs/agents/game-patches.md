@@ -156,7 +156,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 | [The Legend of Zelda: Link's Awakening](#the-legend-of-zelda-links-awakening) | 0 | 0 | 65 | 1 | 0 | `game`, `build` ×6 | `structural`, `fixed` |
 | [The Legend of Zelda: Ocarina of Time](#the-legend-of-zelda-ocarina-of-time) | 0 | 0 | 8 | 3 | 0 | `game` ×7 | `structural`, `fingerprint + find` (31 fns), `fixed` |
 | [The Legend of Zelda: Tears of the Kingdom](#the-legend-of-zelda-tears-of-the-kingdom) | 0 | 0 | 18 | 0 | 0 | `game` ×2 | `fingerprint + find` (6 fns) |
-| [The Legend of Zelda: Tears of the Kingdom – Nintendo Switch 2 Edition](#the-legend-of-zelda-tears-of-the-kingdom--nintendo-switch-2-edition) | 0 | 0 | 14 | 0 | 0 | `game` ×2 | `structural` |
+| [The Legend of Zelda: Tears of the Kingdom – Nintendo Switch 2 Edition](#the-legend-of-zelda-tears-of-the-kingdom--nintendo-switch-2-edition) | 0 | 0 | 15 | 0 | 0 | `game` ×3 | `structural` |
 | [Tomodachi Life: Living the Dream](#tomodachi-life-living-the-dream) | 0 | 0 | 1 | 0 | 0 | `game` | `structural` |
 | [Trails in the Sky 1st Chapter](#trails-in-the-sky-1st-chapter) | 0 | 0 | 0 | 1 | 0 | `game` → `engine` | `structural` |
 | [Trails in the Sky 1st Chapter (Asia)](#trails-in-the-sky-1st-chapter-asia) | 0 | 0 | 0 | 1 | 0 | `game` → `engine` | `structural` |
@@ -1326,9 +1326,10 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 [The Legend of Zelda: Tears of the Kingdom – Nintendo Switch 2 Edition](../../dm/games/0400F2C0115B6001/README.md), `0400F2C0115B6001`, [patches.py](../../dm/games/0400F2C0115B6001/patches.py).
 
 - **`game`**, frame rate, at goal, checked: 1.4.3 main: DM_FPS_TARGET 30 and 60 held 33.3 and 16.7 ms frames with game time at real time; measured intervals at caps 120 and 60 ran 180 s and 120 s with game time 1.000 and 0.999 of real time and no crash (headless): frame step from the host, measured frame intervals, physics step floor and integer fades (local). The game's frame-rate function, its two fps readers, the physics hand-off and four fades at fixed places of 1.4.3, each word checked before it is replaced; a build whose words differ gets no stub
+- **`game`**, rendering, at goal, judgement: dynamic resolution held at its top level unless DM_DYNAMIC_RESOLUTION is on (local). The store of the dynamic-resolution level's scale after the game's update, at a fixed place of 1.4.3, each word checked before it is replaced; a build whose words differ gets no stub
 - **`game`**, rendering, at goal, judgement: render size from the host's render scale, 3840x2160 output and 3D canvas (local experiment). The view size function and the scene's target sizes at fixed places of this build, each word checked before it is replaced; no build ID is asked for, but a build whose words differ gets no stub; a local experiment
 
-- **anchored frame step** (`structural`, `main` of builds without FRAME_STEP): render size and frame step (local): its image-anchored locator, its sites checked in each build's code; on the reviewed builds `-0x5c2f48`, `-0x50fe74`, `-0x50fd0c`, `-0x12cb00`, `-0x12ca74`, `+0x0`, `+0xc4`, `+0x18e578`, `+0x4eb85c`, `+0x4eb868`, `+0x4eb878`, `+0x4eb888`, `+0x23b5a3c`, `+0x23b5e7c` from the anchor; launcher capabilities: FRAME_STEP_VARIABLE
+- **anchored frame step** (`structural`, `main` of builds without FRAME_STEP): render size and frame step (local): its image-anchored locator, its sites checked in each build's code; on the reviewed builds `-0x5c2f48`, `-0x50fe74`, `-0x50fd0c`, `-0x1b10d0`, `-0x12cb00`, `-0x12ca74`, `+0x0`, `+0xc4`, `+0x18e578`, `+0x4eb85c`, `+0x4eb868`, `+0x4eb878`, `+0x4eb888`, `+0x23b5a3c`, `+0x23b5e7c` from the anchor; launcher capabilities: DYNAMIC_RESOLUTION, FRAME_STEP_VARIABLE
 
 ### Tomodachi Life: Living the Dream
 
