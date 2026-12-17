@@ -34,6 +34,11 @@ mem_alias	0x10000000
 mem_stack	0x10000000
 app_pool	0x14D500000
 
+# ---- Frame rate ----
+# The game steps by the time each frame took (its frame clock, patches.py), so its speed does not depend on the present rate. With DM_VARIABLE_STEP=1 and a target of 60 or 120
+# the host paces presents up to that cap in measured intervals
+fps_max	120
+
 # ---- Shader split (shader_split.py; MSHD containers) ----
 shader_groups	/system/shd/=shd
 shader_note	Metroid Dread shaders

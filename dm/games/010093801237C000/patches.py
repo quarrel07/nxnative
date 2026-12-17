@@ -178,10 +178,96 @@ def render_size(ctx):
     ctx.render_scale = 3   # the largest scale the stubs take (4800x2700)
 
 
-FRAME_STEP = {build: render_size}
+# The game's clock (DM_FPS_TARGET, DM_VARIABLE_STEP). The main loop (main+0xd40) steps the game by its frame clock (main+0x80cb8, once a frame): the time since its previous
+# call from the system tick, at most 0.1 s, times the game's time scale (+0x30); a cutscene steps by its audio clock instead (main+0x119a3d0). Every update below takes that
+# step (s8, main+0xdf8 on both paths). So the game's speed does not depend on the present rate, and the host only paces presents: up to 120 with measured intervals.
+# The step is added to the game-time record (state +0x18, seconds) while the host steps the game (target above 0), for the host's per-frame record (@game_seconds).
+clock_join = 0xdf8   # ldr x0,[x23]: both paths' step is in s8 here
+
+
+def game_clock(ctx):
+    here, emit = ctx.here, ctx.emit
+    cbz = lambda t, frm, to: 0x34000000 | (((to - frm) >> 2) & 0x7ffff) << 5 | t
+    ctx.site(clock_join, _le('f94002e0'))
+    s = here(); emit(ADRP(16, s, ctx.state))
+    emit(0xb9400211)                                   # ldr w17,[x16]       the target (0: the game's own presents, nothing recorded)
+    skip = here() + 4 * 5
+    emit(cbz(17, here(), skip))
+    for w in (0x1e22c110,                              # fcvt d16,s8         the game's step
+              0xfd400e11, 0x1e702a31, 0xfd000e11):     # +0x18 += it
+        emit(w)
+    assert here() == skip
+    emit(0xf94002e0); emit(B(here(), clock_join + 4))  # the game's ldr x0,[x23]
+    ctx.put(clock_join, [B(clock_join, s)], '[local] game-time record: the game\'s own frame step added to state +0x18 while the host steps it')
+    ctx.capabilities.add('FRAME_STEP_VARIABLE')
+
+
+# The game's own dynamic resolution (DM_DYNAMIC_RESOLUTION). Its controller (main+0xdde7a0, once a frame, object at main+0x1d47378) lowers the 3D's scale (main+0x1a1e760,
+# set through main+0x21a0c4, which holds it to 0.15 .. 1) toward 0.8 of the console mode's (1.0 docked, 0.8 handheld) while the GPU's frame time is over 16.3 ms, and back
+# above 13.7 ms, when its enable byte (+0x5a) is set. Off (state +0x40 0, the default): the controller runs as the game runs it disabled, which puts the scale back to the
+# mode's full value and holds it there. On: the game's own.
+dyn_flag = 0xdde7dc   # ldrb w8,[x19,#0x5a]
+
+
+def dynamic_resolution(ctx):
+    here, emit = ctx.here, ctx.emit
+    ctx.site(dyn_flag, _le('39416a68'))
+    s = here(); emit(0x39416a68)                       # the game's ldrb w8,[x19,#0x5a]
+    emit(ADRP(16, here(), ctx.state))
+    emit(0xb9404211)                                   # ldr w17,[x16,#0x40]  1: the game's dynamic resolution runs
+    emit(0x35000051)                                   # cbnz w17,+8
+    emit(0x2a1f03e8)                                   # mov w8,wzr           held: the controller's disabled path
+    emit(B(here(), dyn_flag + 4))
+    ctx.put(dyn_flag, [B(dyn_flag, s)], '[local] the game\'s dynamic resolution controller runs only with DM_DYNAMIC_RESOLUTION=1, else as disabled (full scale)')
+    ctx.capabilities.add('DYNAMIC_RESOLUTION')
+
+
+# Two per-frame countdowns (main+0xb2ef8c, main+0xb348c8: a timer at +0x2d8 / +0x284 that fires an event at 0) subtract the clock's nominal frame time (main+0x80e30, 1 / its
+# 60 fps target) once a call, not the frame's time: at 120 they would run out twice as fast. With measured intervals (state +0x300 nonzero) they take the frame's own interval from
+# the clock (+0x20, microseconds; at most 0.1 s, the clock's own limit); otherwise the game's 1/60 s.
+countdowns = (0xb2efac, 0xb348e8)   # bl main+0x80e30 (x0 = the clock)
+
+
+def frame_time(ctx):
+    here, emit = ctx.here, ctx.emit
+    for at in countdowns:
+        ctx.site(at, _le(f'{BL(at, 0x80e30):08x}'))
+        s = here(); emit(ADRP(16, s, ctx.state))
+        own = here() + 4 * 13
+        emit(0xb9430211)                                   # ldr w17,[x16,#0x300]   measured intervals published
+        emit(0x34000000 | ((own - here()) >> 2) << 5 | 17)  # cbz w17,own
+        for w in (0xf9401011,                              # ldr x17,[x0,#0x20]     the frame's interval (us)
+                  0x9e220220,                              # scvtf s0,x17
+                  0x5286f7b1, 0x72a6b0d1, 0x1e270230,      # s16 = 1e-6
+                  0x1e300800,                              # fmul s0,s0,s16
+                  0x529999b1, 0x72a7b991, 0x1e270230,      # s16 = 0.1
+                  0x1e307800):                             # fminnm s0,s0,s16
+            emit(w)
+        emit(0xd65f03c0)                                   # ret
+        assert here() == own
+        emit(B(here(), 0x80e30))                           # own: the game's nominal frame time
+        ctx.put(at, [BL(at, s)], '[local] per-frame countdown: the frame\'s measured interval with measured intervals, else the game\'s 1/60 s')
+
+
+def frame_step(ctx):
+    render_size(ctx)
+    game_clock(ctx)
+    dynamic_resolution(ctx)
+    frame_time(ctx)
+
+
+FRAME_STEP = {build: frame_step}
 
 # How general each patch is and could be (dm/tools/docs_patches.py "Binding"): see the comment at the top
 BINDING = [
     {'what': 'render size by the host render scale', 'now': 'build', 'goal': 'build', 'purpose': 'rendering',
      'why': "the renderer's 90 screen-size calls, the render-target pool and the map's own targets of this build; a local experiment, kept to the build it was checked on"},
+]
+BINDING += [
+    {'what': 'game-time record and launcher frame rates (DM_FPS_TARGET, DM_VARIABLE_STEP)', 'now': 'build', 'goal': 'build', 'purpose': 'frame rate',
+     'why': "the main loop's join of its two frame steps (main+0xdf8) in this build; the game already steps by its own measured frame time"},
+    {'what': 'dynamic resolution switch (DM_DYNAMIC_RESOLUTION)', 'now': 'build', 'goal': 'build', 'purpose': 'rendering',
+     'why': "the controller's enable byte read at main+0xdde7dc in this build"},
+    {'what': 'per-frame countdowns by the measured interval', 'now': 'build', 'goal': 'build', 'purpose': 'frame rate',
+     'why': "two calls of the clock's nominal frame time (main+0xb2efac, +0xb348e8) in this build"},
 ]
