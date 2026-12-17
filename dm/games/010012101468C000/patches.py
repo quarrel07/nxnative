@@ -171,7 +171,7 @@ def render_size(ctx):
 # a second the game ran twice as fast, and below 60 in slow motion. GetSimulationTimeStep and GetTotalSimulationTimeStep (main+0x3c819c / +0x3c81ac, about 50 callers:
 # velocity estimates, jump launch speeds, camera blends, the time dilation manager) return the same constant.
 # With the host's measured intervals (state +0x300 nonzero; DM_VARIABLE_STEP=1 at a target of 60 or 120) each frame runs exactly one tick whose step is the time since the
-# previous one, from the host's running total (+0x310, 30 Hz units; the mark at +0x318), held to 1/240 s .. 250 ms (a longer gap, a pause or a load, is one 1/60 s step):
+# previous one, from the host's running total (+0x310, 30 Hz units; the mark at +0x318), held to 1/1920 s .. 250 ms (a longer gap, a pause or a load, is one 1/60 s step):
 # w27 = the step and the accumulator 0, so the game's own loop runs once. The step is added to the game-time record (+0x18, seconds) and latched at +0x30c (x 30), and the
 # two getters return it. Otherwise (+0x300 0: integer steps, a movie, target 0) w27 is the game's 1/60 s, the latch 0 and the getters the game's constant.
 clock_at, clock_back = 0x3c8304, 0x3c8348        # mov w27,#0x8889; movk w27,#0x3c88,lsl #16 (then b 0x3c8348: the loop's first tick)
@@ -196,11 +196,12 @@ def game_clock(ctx):
     a = clock_at + o
     site(a, _le(clock_expect['tick step'][1][:2]))
     s = here(); emit(ADRP(16, s, ctx.state))
-    own = s + 4 * 29
+    own = s + 4 * 30
     emit(0xb9400211); emit(cbz(17, here(), own))                 # ldr w17,[x16]; cbz w17,own          target 0: the game's own
     emit(0xb9430211); emit(cbz(17, here(), own))                 # ldr w17,[x16,#0x300]; cbz w17,own   no measured intervals
     for w in (0xfd418a05, 0xfd418e06, 0x1e6638a7,                # d5 = total; d6 = mark; d7 = total - mark
-              0x1e681003, 0x1e6348e4, 0x1e63d003, 0x1e635884,    # d4 = clamp(d7, 0.125, 7.5)
+              0x1e681003, 0x1e630863,                            # d3 = 0.125 x 0.125 (1/1920 s)
+              0x1e6348e4, 0x1e63d003, 0x1e635884,                # d4 = clamp(d7, 1/64, 7.5)
               0x1e6c1002, 0x1e6320e0, 0x1e64cc44,                # over 7.5: d4 = 0.5 (one 1/60 s step)
               0x1e6428c2, 0x1e62cca7, 0xfd018e07,                # mark = over 7.5 ? total : mark + step
               0x1e624080, 0xbd030e00,                            # s0 = step (30 Hz units); latch it at +0x30c
