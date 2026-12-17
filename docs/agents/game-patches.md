@@ -153,7 +153,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 | [The Legend of Heroes: Trails from Zero](#the-legend-of-heroes-trails-from-zero) | 0 | 0 | 0 | 1 | 0 | `game` → `engine` | `structural` |
 | [The Legend of Heroes: Trails into Reverie](#the-legend-of-heroes-trails-into-reverie) | 0 | 0 | 0 | 1 | 0 | `game` | `fingerprint` (2 variants) |
 | [The Legend of Zelda: Breath of the Wild](#the-legend-of-zelda-breath-of-the-wild) | 0 | 0 | 64 | 0 | 0 | `game` ×2, `build` → `game` | `structural`, `fingerprint + find` (16 fns), `fixed` |
-| [The Legend of Zelda: Link's Awakening](#the-legend-of-zelda-links-awakening) | 0 | 0 | 28 | 1 | 0 | `game`, `build` ×2 | `structural`, `fixed` |
+| [The Legend of Zelda: Link's Awakening](#the-legend-of-zelda-links-awakening) | 0 | 0 | 41 | 1 | 0 | `game`, `build` ×3 | `structural`, `fixed` |
 | [The Legend of Zelda: Ocarina of Time](#the-legend-of-zelda-ocarina-of-time) | 0 | 0 | 8 | 3 | 0 | `game` ×7 | `structural`, `fingerprint + find` (31 fns), `fixed` |
 | [The Legend of Zelda: Tears of the Kingdom](#the-legend-of-zelda-tears-of-the-kingdom) | 0 | 0 | 18 | 0 | 0 | `game` ×2 | `fingerprint + find` (6 fns) |
 | [The Legend of Zelda: Tears of the Kingdom – Nintendo Switch 2 Edition](#the-legend-of-zelda-tears-of-the-kingdom--nintendo-switch-2-edition) | 0 | 0 | 14 | 0 | 0 | `game` ×2 | `structural` |
@@ -1183,9 +1183,10 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 - **`game`**, race, at goal, checked: 1.0.0 (main+0x10ccfa0) and 1.1.0 (main+0x10cd070) structural match and rewrite parity offline; completion task race and release vtable in 1.1.0: PhysX completion task release. A lifetime race in the game's own completion task (its release slot serves this one vtable)
 - **`build`**, rendering, at goal, judgement: render size by the host render scale. Six 1920x1080 constants of this build; a local experiment, kept to the build it was checked on
 - **`build`**, frame rate, at goal, judgement: game clock from measured frame intervals and no skipped drawing (DM_VARIABLE_STEP). The game clock's mode test and the frame pacer's step store at fixed places of this build
+- **`build`**, frame rate, at goal, judgement: animation frames and effect frame rate follow the update's step. Nn::g3d's frame advance (six copies, inlined and out of line) and the effect manager's seven nn::vfx Calculate calls at fixed places of this build
 
-- **1.1.0 `main`** `909e904a…` ([patches.py:299](../../dm/games/01006BB00C6F0000/patches.py#L299))
-  <details><summary>28 frame-step sites</summary>
+- **1.1.0 `main`** `909e904a…` ([patches.py:324](../../dm/games/01006BB00C6F0000/patches.py#L324))
+  <details><summary>41 frame-step sites</summary>
 
   - frame step `+0xaa6c`: [local render scale] graphics heap (750 MB) grown by the render-target pool's growth
   - frame step `+0xaa9c`: [local render scale] render-target pool (424 MB) x the square of the host's render scale
@@ -1201,6 +1202,9 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
   - frame step `+0x913af8`: [local render scale] full-screen texture size x the host's render scale
   - frame step `+0xfdabc0`: [local render scale] light tiles: the most (1920.0 or 1080.0) x the host's render scale
   - frame step `+0xfdabd4`: [local render scale] light tiles: the most (1920.0 or 1080.0) x the host's render scale
+  - frame step `+0xfdd5e8`: [local] animation frame: the step x the update's step in 1/60 s (main+0x1cc6e88 x 60)
+  - frame step `+0xfe601c`: [local] animation frame: the step x the update's step in 1/60 s (main+0x1cc6e88 x 60)
+  - frame step `+0xfe660c`: [local] animation frame: the step x the update's step in 1/60 s (main+0x1cc6e88 x 60)
   - frame step `+0xfedb20`: [local render scale] graphics heap (750 MB) grown by the render-target pool's growth
   - frame step `+0x100a9a8`: [local render scale] shadow map (2048x2048) x the host's render scale
   - frame step `+0x100aafc`: [local render scale] shadow pass viewport and scissor (2048) x the host's render scale
@@ -1211,6 +1215,16 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
   - frame step `+0x101dbe0`: [local render scale] window texture size x the host's render scale
   - frame step `+0x10237d8`: [local render scale] docked crop x the host's render scale
   - frame step `+0x1023d5c`: [local render scale] docked 3D size (dynamic-resolution level) -> the scaled output size, or with DM_DYNAMIC_RESOLUTION the level size x the scale
+  - frame step `+0x102aa98`: [local] animation frame: the step x the update's step in 1/60 s (main+0x1cc6e88 x 60)
+  - frame step `+0x1032ba8`: [local] animation frame: the step x the update's step in 1/60 s (main+0x1cc6e88 x 60)
+  - frame step `+0x10589b8`: [local] animation frame: the step x the update's step in 1/60 s (main+0x1cc6e88 x 60)
+  - frame step `+0x1082044`: [local] effects: nn::vfx frame rate = the update's step in 1/60 s (main+0x1cc6e88 x 60), was 1.0
+  - frame step `+0x108206c`: [local] effects: nn::vfx frame rate = the update's step in 1/60 s (main+0x1cc6e88 x 60), was 1.0
+  - frame step `+0x1082094`: [local] effects: nn::vfx frame rate = the update's step in 1/60 s (main+0x1cc6e88 x 60), was 1.0
+  - frame step `+0x10820bc`: [local] effects: nn::vfx frame rate = the update's step in 1/60 s (main+0x1cc6e88 x 60), was 1.0
+  - frame step `+0x1082158`: [local] effects: nn::vfx frame rate = the update's step in 1/60 s (main+0x1cc6e88 x 60), was 1.0
+  - frame step `+0x1082180`: [local] effects: nn::vfx frame rate = the update's step in 1/60 s (main+0x1cc6e88 x 60), was 1.0
+  - frame step `+0x1082198`: [local] effects: nn::vfx frame rate = the update's step in 1/60 s (main+0x1cc6e88 x 60), was 1.0
   - frame step `+0x10dc22c`: [local render scale] layout capture texture size x 1.5 x the host's render scale
   - frame step `+0x1173bf8`: [local render scale] layout capture viewport x 1.5 x the host's render scale
   - frame step `+0x1173c20`: [local render scale] layout capture scissor x 1.5 x the host's render scale

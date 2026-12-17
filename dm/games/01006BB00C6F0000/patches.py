@@ -291,6 +291,31 @@ def render_size(ctx):
         emit(w)
     emit(B(here(), 0xcb28))
     put(0xcb24, [B(0xcb24, s)], '[local] frame pacer: no skipped drawing under measured frame intervals (DM_VARIABLE_STEP)')
+    # Animation frames. Skeletal and material animations (nn::g3d's AnimFrameCtrl: frame +0, start +4, end +8, step +0xc, play policy +0x10, its user pointer +0x18)
+    # advance once per update by their step, frame = policy(frame + step, start, end), with the step in frames of the game's 1/60 s update (the game's anim components
+    # set it to a speed through SetStep, vtable slot +0x70, never from the clock). At 120 updates a second they ran twice as fast (the waves, the shoreline foam, the sea
+    # urchin, Link's idle). The step added is the animation's step x the update's step x 60 (the update's step in 1/60 s units, main+0x1cc6e88; 1.0 exactly at the game's
+    # own 1/60 s, so its own mode adds the same). The fadd s0,s3,s0 of each place that does it (two out-of-line copies of UpdateFrame and four inlined, among them the
+    # animation wrappers' vtable slot +0x18, main+0xfe6000 and the list one main+0xfe65e0) branches to a stub that scales s0 and comes back to the policy call.
+    for at in (0xfdd5e8, 0xfe601c, 0xfe660c, 0x102aa98, 0x1032ba8, 0x10589b8):
+        site(at, _le([0x1e202860])); s = here(); emit(ADRP(16, here(), 0x1cc6000))
+        for w in (0xbd4e8a10, 0x52a84e11, 0x1e270231,   # ldr s16,[x16,#0xe88] (the update's step); mov w17,#60.0; fmov s17,w17
+                  0x1e310a10, 0x1e300800, 0x1e202860):  # fmul s16,s16,s17; fmul s0,s0,s16 (the step x the update in 1/60 s); fadd s0,s3,s0 (the game's)
+            emit(w)
+        emit(B(here(), at + 4))
+        put(at, [B(at, s)], '[local] animation frame: the step x the update\'s step in 1/60 s (main+0x1cc6e88 x 60)')
+    # Effects. The effect manager's update (main+0x1081fb0) runs each of its effect groups through nn::vfx::System::Calculate (main+0x11a61e0: group, frame rate, buffer
+    # swap mode 2) with a frame rate of 1.0, one 1/60 s frame per update: the particles (the waves breaking on the beach, the shoreline foam) ran twice as fast at 120.
+    # The frame rate becomes the update's step in 1/60 s (main+0x1cc6e88 x 60; 1.0 exactly at the game's own 1/60 s). The six fmov s0,#1.0 before the calls branch to a
+    # stub that sets s0 and comes back to the game's mov w2,#2; the fmov s8,#1.0 at main+0x1082198 (the loop that passes s8) to one that sets s8.
+    for at, d in ((0x1082044, 0), (0x108206c, 0), (0x1082094, 0), (0x10820bc, 0), (0x1082158, 0), (0x1082180, 0), (0x1082198, 8)):
+        site(at, _le([0x1e2e1000 | d])); s = here(); emit(ADRP(16, here(), 0x1cc6000))
+        for w in (0xbd4e8a00 | d,                          # ldr sD,[x16,#0xe88] (the update's step)
+                  0x52a84e11, 0x1e270230,                   # mov w17,#60.0; fmov s16,w17
+                  0x1e300800 | d << 5 | d):                 # fmul sD,sD,s16
+            emit(w)
+        emit(B(here(), at + 4))
+        put(at, [B(at, s)], '[local] effects: nn::vfx frame rate = the update\'s step in 1/60 s (main+0x1cc6e88 x 60), was 1.0')
     ctx.capabilities.add('FRAME_STEP_VARIABLE')
     ctx.capabilities.add('DYNAMIC_RESOLUTION')
     ctx.render_scale = 3.1   # the largest scale the stubs take (5952x3348): from 3.11 on the render-target pool's size no longer fits the game's 32 bits
@@ -301,3 +326,5 @@ BINDING.append({'what': 'render size by the host render scale', 'now': 'build', 
                 'why': 'six 1920x1080 constants of this build; a local experiment, kept to the build it was checked on'})
 BINDING.append({'what': 'game clock from measured frame intervals and no skipped drawing (DM_VARIABLE_STEP)', 'now': 'build', 'goal': 'build', 'purpose': 'frame rate',
                 'why': "the game clock's mode test and the frame pacer's step store at fixed places of this build"})
+BINDING.append({'what': 'animation frames and effect frame rate follow the update\'s step', 'now': 'build', 'goal': 'build', 'purpose': 'frame rate',
+                'why': "nn::g3d's frame advance (six copies, inlined and out of line) and the effect manager's seven nn::vfx Calculate calls at fixed places of this build"})
