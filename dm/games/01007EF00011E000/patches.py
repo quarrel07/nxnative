@@ -1224,14 +1224,14 @@ def render_step(ctx):
     fs_put(skip_site, [B(skip_site, start)], 'scale apply block taken every frame when the host render scale is not 1.0')
 
 
-_RENDER_SCALE_190 = {'apply': 0x19c, 'skip': 0x188, 'skip_target': 0x26c, 'orig': 0xf940ae88, 'scale_reg': 8}   # at main+0x12666e4
+_render_scale_190 = {'apply': 0x19c, 'skip': 0x188, 'skip_target': 0x26c, 'orig': 0xf940ae88, 'scale_reg': 8}   # at main+0x12666e4
 
 
 def stubs_190(ctx):
     """1.9.0: the render scale (the structural stub with its reviewed 1.9.0 operands, since STUBS replaces MATCH_STUBS for this build) and the screen shape."""
     if not ctx.state:
         return
-    render_step(types.SimpleNamespace(**{**vars(ctx), 'base': 0x12666e4, 'found': _RENDER_SCALE_190}))
+    render_step(types.SimpleNamespace(**{**vars(ctx), 'base': 0x12666e4, 'found': _render_scale_190}))
     ctx.render_scale = 1
     here, emit, fs_site, fs_put, FS_STATE_OFF = ctx.here, ctx.emit, ctx.site, ctx.put, ctx.state
     # Screen shape: a screen taller than 16:9 (the iPhone Duo's, about 1.43:1) gets a picture of its own shape instead of a stretched
@@ -1603,7 +1603,7 @@ MATCH_STUBS = {'main': [
      'locate': locate_render_scale,
      'anchor': 'references uking_dynamic_resolution_ratio',
      'stub': render_step,
-     'reviewed': [_RENDER_SCALE_190]},   # 1.9.0
+     'reviewed': [_render_scale_190]},   # 1.9.0
 ]}
 
 STUBS = {'cd57b23fa4bbad65803d9788c01821ee': stubs_190}
