@@ -370,6 +370,60 @@ def render_size(ctx):
         emit(w)
     emit(B(here(), 0xc31dc))
     put(0xc31c4, [B(0xc31c4, s)], '[local] camera parameters: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step')
+    # Other per-update fractions. Some actors' update states (std::function callbacks run each update while the state is active) move a value
+    # by a fixed part of its distance to a target per update, so at 120 they settled twice as fast. One shared routine turns the fraction f60 for a
+    # 1/60 s update into the fraction for this update, 1 - (1 - f60)^n, n = 60 x the step (powf, main+0x1431990); at n = 1.0 it returns f60 as it is.
+    # It takes and returns the fraction in the 4 bytes at its caller's sp and keeps every other register and the flags. Each site calls it on the
+    # fraction register: before the fmul (the register is put back after it), or after the fraction's load where two fmuls share it. The sites:
+    # Angler (boss) +0x1640 toward 0 by 0.02 (main+0x18e578); +0x1984 toward -1.5 by 0.05 (main+0x2dbd40); Jacky +0x1430 toward 0 by 0.2
+    # (main+0x434b30); GanonSpear height toward its target by 0.1 (main+0x6874e4); a value read and set through its owner's +0x50/+0x48 by 0.1
+    # (main+0x74c97c, main+0x74c9e0); a follower's x toward the middle of its targets by 0.2 (main+0x9ecb20); FishingLure +0x8a0 by 0.05
+    # (main+0xb77f94); PanelFallMaster +0x16dc toward 0.1 by 0.04 (main+0xcf8e88); the map screen's 2D +0x2d18 by 0.3 (main+0xe86b1c,
+    # main+0xe86b28); an actor offset +0x1eb0 toward +0x1ec0 by 0.1 in x and z (main+0xd37780, in main+0xd355c0); ObjOshin by 0.1 with a cap of
+    # 0.011667 per update (main+0xc280a8), the cap times n (main+0xc280ac).
+    fr = here()
+    for w in (0xd10bc3ff, 0xa9007bfd, 0xa90107e0, 0xa9020fe2, 0xa90317e4, 0xa9041fe6, 0xa90527e8, 0xa9062fea, 0xa90737ec, 0xa9083fee, 0xa90947f0,
+              0xf90053f2, 0xd53b4209, 0xf90057e9, 0xad0587e0, 0xad068fe2, 0xad0797e4, 0xad089fe6, 0xad09a7e8, 0xad0aafea, 0xad0bb7ec, 0xad0cbfee,
+              0xad0dc7f0, 0xad0ecff2, 0xad0fd7f4, 0xad10dff6, 0xad11e7f8, 0xad12effa, 0xad13f7fc, 0xad14fffe, 0x910003fd, 0xbd42f3e1):
+        emit(w)   # sub sp,sp,#0x2f0; save x0-x18, x29, x30, the flags (mrs nzcv), q0-q31; mov x29,sp; ldr s1,[sp,#0x2f0] (f60)
+    emit(ADRP(8, here(), 0x1cc6000))
+    for w in (0xbd4e8900, 0x52a84e09, 0x1e270122, 0x1e220800, 0x1e2e1002, 0x1e222000, 0x54000100, 0x1e204004, 0x1e213840, 0x1e204081):
+        emit(w)   # ldr s0,[x8,#0xe88]; s0 = n = 60 x the step; fcmp s0,#1.0; b.eq (keep f60); s4 = n; s0 = 1 - f60; s1 = n
+    emit(BL(here(), 0x1431990))
+    for w in (0x1e2e1002, 0x1e203840, 0xbd02f3e0, 0xad54fffe, 0xad53f7fc, 0xad52effa, 0xad51e7f8, 0xad50dff6, 0xad4fd7f4, 0xad4ecff2, 0xad4dc7f0,
+              0xad4cbfee, 0xad4bb7ec, 0xad4aafea, 0xad49a7e8, 0xad489fe6, 0xad4797e4, 0xad468fe2, 0xad4587e0, 0xf94057e9, 0xd51b4209, 0xf94053f2,
+              0xa94947f0, 0xa9483fee, 0xa94737ec, 0xa9462fea, 0xa94527e8, 0xa9441fe6, 0xa94317e4, 0xa9420fe2, 0xa94107e0, 0xa9407bfd, 0x910bc3ff,
+              0xd65f03c0):
+        emit(w)   # s0 = 1 - powf(1 - f60, n); str s0,[sp,#0x2f0]; restore all; add sp,sp,#0x2f0; ret
+
+    def frac(at, orig, f, keep, what):   # orig: the site's instruction; f: the fraction register; keep: the fraction stays changed (it loads f)
+        site(at, _le([orig])); s = here()
+        if keep:
+            emit(orig)
+        emit(0xd10083ff); emit(0xf9000bfe); emit(0xbd0003e0 | f); emit(0xbd000be0 | f)   # sub sp,sp,#0x20; str x30,[sp,#0x10]; str sF,[sp]; str sF,[sp,#8]
+        emit(BL(here(), fr)); emit(0xbd4003e0 | f); emit(0xf9400bfe)                       # sF = the fraction for this update; ldr x30,[sp,#0x10]
+        if not keep:
+            emit(orig)
+            if (orig & 31) != f:
+                emit(0xbd400be0 | f)                                                        # sF back as it was
+        emit(0x910083ff); emit(B(here(), at + 4))                                           # add sp,sp,#0x20
+        put(at, [B(at, s)], f'[local] {what}: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step')
+    for at, orig, f, keep, what in ((0x18e578, 0x1e220821, 2, False, 'Angler +0x1640'), (0x2dbd40, 0x1e220821, 2, False, 'actor +0x1984'),
+                                    (0x434b30, 0x1e220821, 2, False, 'Jacky +0x1430'), (0x6874e4, 0x1e230800, 3, False, 'GanonSpear height'),
+                                    (0x74c97c, 0x1e220821, 2, False, 'owner value (+0x50/+0x48)'), (0x74c9e0, 0x1e220821, 2, False, 'owner value (+0x50/+0x48)'),
+                                    (0x9ecb20, 0x1e290801, 9, False, 'follower x'), (0xb77f94, 0x1e220821, 2, False, 'FishingLure +0x8a0'),
+                                    (0xcf8e88, 0x1e230842, 3, False, 'PanelFallMaster +0x16dc'), (0xe86b1c, 0x1e230800, 3, False, 'map screen +0x2d18 x'),
+                                    (0xe86b28, 0x1e230821, 3, False, 'map screen +0x2d18 y'), (0xd37780, 0xbd49b522, 2, True, 'actor offset +0x1eb0 (x and z)'),
+                                    (0xc280a8, 0x1e220821, 2, False, 'ObjOshin approach')):
+        frac(at, orig, f, keep, what)
+    site(0xc280ac, _le([0xbd476502])); s = here(); emit(0xbd476502)   # ldr s2,[x8,#0x764] (the cap, 0.011667 per update)
+    for w in (0xd10103ff, 0xa90047f0, 0xad00c7f0):   # sub sp,sp,#0x40; stp x16,x17,[sp]; stp q16,q17,[sp,#0x10]
+        emit(w)
+    emit(ADRP(16, here(), 0x1cc6000))
+    for w in (0xbd4e8a10, 0x52a84e11, 0x1e270231, 0x1e310a10, 0x1e300842, 0xad40c7f0, 0xa94047f0, 0x910103ff):
+        emit(w)   # ldr s16,[x16,#0xe88]; s17 = 60.0; s16 = n; s2 = cap x n; restore; add sp,sp,#0x40
+    emit(B(here(), 0xc280b0))
+    put(0xc280ac, [B(0xc280ac, s)], '[local] ObjOshin approach: the cap per update times n = 60 x the step')
     ctx.capabilities.add('FRAME_STEP_VARIABLE')
     ctx.capabilities.add('DYNAMIC_RESOLUTION')
     ctx.render_scale = 3.1   # the largest scale the stubs take (5952x3348): from 3.11 on the render-target pool's size no longer fits the game's 32 bits
@@ -386,3 +440,5 @@ BINDING.append({'what': 'per-update timers and the root-motion look-ahead follow
                 'why': 'loads of the 1/60 and 1/30 constants at six fixed places of this build and the root-motion look-ahead multiply at main+0x10334f8'})
 BINDING.append({'what': 'the camera\'s approach and parameter fractions follow the update\'s step', 'now': 'build', 'goal': 'build', 'purpose': 'frame rate',
                 'why': 'the follow component main+0xc2120 and its parameter step main+0xc3190 of this build, and the powf import at main+0x1431990'})
+BINDING.append({'what': 'actor states\' per-update approach fractions follow the update\'s step', 'now': 'build', 'goal': 'build', 'purpose': 'frame rate',
+                'why': 'thirteen fraction sites and one per-update cap (main+0x18e578 to main+0xe86b28) of this build and the powf import at main+0x1431990'})

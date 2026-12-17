@@ -153,7 +153,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 | [The Legend of Heroes: Trails from Zero](#the-legend-of-heroes-trails-from-zero) | 0 | 0 | 0 | 1 | 0 | `game` → `engine` | `structural` |
 | [The Legend of Heroes: Trails into Reverie](#the-legend-of-heroes-trails-into-reverie) | 0 | 0 | 0 | 1 | 0 | `game` | `fingerprint` (2 variants) |
 | [The Legend of Zelda: Breath of the Wild](#the-legend-of-zelda-breath-of-the-wild) | 0 | 0 | 64 | 0 | 0 | `game` ×2, `build` → `game` | `structural`, `fingerprint + find` (16 fns), `fixed` |
-| [The Legend of Zelda: Link's Awakening](#the-legend-of-zelda-links-awakening) | 0 | 0 | 51 | 1 | 0 | `game`, `build` ×5 | `structural`, `fixed` |
+| [The Legend of Zelda: Link's Awakening](#the-legend-of-zelda-links-awakening) | 0 | 0 | 65 | 1 | 0 | `game`, `build` ×6 | `structural`, `fixed` |
 | [The Legend of Zelda: Ocarina of Time](#the-legend-of-zelda-ocarina-of-time) | 0 | 0 | 8 | 3 | 0 | `game` ×7 | `structural`, `fingerprint + find` (31 fns), `fixed` |
 | [The Legend of Zelda: Tears of the Kingdom](#the-legend-of-zelda-tears-of-the-kingdom) | 0 | 0 | 18 | 0 | 0 | `game` ×2 | `fingerprint + find` (6 fns) |
 | [The Legend of Zelda: Tears of the Kingdom – Nintendo Switch 2 Edition](#the-legend-of-zelda-tears-of-the-kingdom--nintendo-switch-2-edition) | 0 | 0 | 14 | 0 | 0 | `game` ×2 | `structural` |
@@ -1186,9 +1186,10 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 - **`build`**, frame rate, at goal, judgement: animation frames and effect frame rate follow the update's step. Nn::g3d's frame advance (six copies, inlined and out of line) and the effect manager's seven nn::vfx Calculate calls at fixed places of this build
 - **`build`**, frame rate, at goal, judgement: per-update timers and the root-motion look-ahead follow the update's step. Loads of the 1/60 and 1/30 constants at six fixed places of this build and the root-motion look-ahead multiply at main+0x10334f8
 - **`build`**, frame rate, at goal, judgement: the camera's approach and parameter fractions follow the update's step. The follow component main+0xc2120 and its parameter step main+0xc3190 of this build, and the powf import at main+0x1431990
+- **`build`**, frame rate, at goal, judgement: actor states' per-update approach fractions follow the update's step. Thirteen fraction sites and one per-update cap (main+0x18e578 to main+0xe86b28) of this build and the powf import at main+0x1431990
 
-- **1.1.0 `main`** `909e904a…` ([patches.py:378](../../dm/games/01006BB00C6F0000/patches.py#L378))
-  <details><summary>51 frame-step sites</summary>
+- **1.1.0 `main`** `909e904a…` ([patches.py:432](../../dm/games/01006BB00C6F0000/patches.py#L432))
+  <details><summary>65 frame-step sites</summary>
 
   - frame step `+0xaa6c`: [local render scale] graphics heap (750 MB) grown by the render-target pool's growth
   - frame step `+0xaa9c`: [local render scale] render-target pool (424 MB) x the square of the host's render scale
@@ -1201,15 +1202,29 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
   - frame step `+0xc2160`: [local] camera approach: n = 60.0 x the step (was the rate, which follows the step)
   - frame step `+0xc2174`: [local] camera approach: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
   - frame step `+0xc31c4`: [local] camera parameters: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
+  - frame step `+0x18e578`: [local] Angler +0x1640: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
   - frame step `+0x21ba98`: [local] per-update timer: +2/60 -> +2 x the update's step (main+0x1cc6e88)
+  - frame step `+0x2dbd40`: [local] actor +0x1984: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
+  - frame step `+0x434b30`: [local] Jacky +0x1430: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
+  - frame step `+0x6874e4`: [local] GanonSpear height: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
   - frame step `+0x70f410`: [local] per-update timer: -2/60 -> -2 x the update's step (main+0x1cc6e88)
   - frame step `+0x70f42c`: [local] per-update timer: +2/60 -> +2 x the update's step (main+0x1cc6e88)
   - frame step `+0x70f9a0`: [local] per-update timer: -1/60 -> -1 x the update's step (main+0x1cc6e88)
   - frame step `+0x70f9c0`: [local] per-update timer: +1/60 -> +1 x the update's step (main+0x1cc6e88)
+  - frame step `+0x74c97c`: [local] owner value (+0x50/+0x48): the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
+  - frame step `+0x74c9e0`: [local] owner value (+0x50/+0x48): the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
   - frame step `+0x913a10`: [local render scale] full-screen texture size x the host's render scale
   - frame step `+0x913a68`: [local render scale] full-screen texture size x the host's render scale
   - frame step `+0x913ab0`: [local render scale] full-screen texture size x the host's render scale
   - frame step `+0x913af8`: [local render scale] full-screen texture size x the host's render scale
+  - frame step `+0x9ecb20`: [local] follower x: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
+  - frame step `+0xb77f94`: [local] FishingLure +0x8a0: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
+  - frame step `+0xc280a8`: [local] ObjOshin approach: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
+  - frame step `+0xc280ac`: [local] ObjOshin approach: the cap per update times n = 60 x the step
+  - frame step `+0xcf8e88`: [local] PanelFallMaster +0x16dc: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
+  - frame step `+0xd37780`: [local] actor offset +0x1eb0 (x and z): the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
+  - frame step `+0xe86b1c`: [local] map screen +0x2d18 x: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
+  - frame step `+0xe86b28`: [local] map screen +0x2d18 y: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
   - frame step `+0xfdabc0`: [local render scale] light tiles: the most (1920.0 or 1080.0) x the host's render scale
   - frame step `+0xfdabd4`: [local render scale] light tiles: the most (1920.0 or 1080.0) x the host's render scale
   - frame step `+0xfdd5e8`: [local] animation frame: the step x the update's step in 1/60 s (main+0x1cc6e88 x 60)
