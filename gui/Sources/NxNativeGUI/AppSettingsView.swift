@@ -147,6 +147,11 @@ struct AppSettingsView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                            Toggle("Keep the previous build\u{2019}s files until the next build", isOn: $state.keepObsolete)
+                            Text("A build moves the files it no longer uses (such as old shader libraries, up to tens of GB) into the \u{201C}obsolete\u{201D} folder in the game\u{2019}s build folder. Off: they are deleted as soon as the build succeeds, which saves the space. On: they stay until the next successful build, so they can be moved back if the new build is broken.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(6)

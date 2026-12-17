@@ -453,18 +453,30 @@ class Nvn(Base):
         self.assertTrue(any(m.startswith('removed old shader compile caches ') and m.endswith(' to obsolete/') for m in said), said)
         self.assertEqual(sorted(p.name for p in (self.sh.parent / 'obsolete').glob('* build/shader/cache/cas*.db')), ['cas-fedcba987654.db', 'cas.db'])
 
-    def test_obsolete_emptied_by_the_next_successful_build(self):   # what earlier builds and runs moved there goes; what this build moved stays, and one line says how much
+    def obsolete_entries(self):   # three entries of earlier builds and runs (10 bytes each) and one of this build (2 KB)
         ob = self.sh.parent / 'obsolete'
         for name in ('2026-01-02 030405 build', '2026-01-02 030406 pso_archive', 'loose file'):
             (ob / name).mkdir(parents=True); (ob / name / 'x').write_bytes(b'x' * 10)
         (ob / '2026-02-01 000000 build').mkdir(); (ob / '2026-02-01 000000 build' / 'y').write_bytes(b'y' * 2048)
-        said = []
-        with mock.patch.object(nsp, 'BUILD_STARTED', '2026-02-01 000000'), mock.patch.object(nsp, 'say', said.append): nsp.empty_obsolete(self.sh.parent)
+        return ob
+
+    def test_obsolete_emptied_by_the_next_successful_build(self):   # KEEP_OBSOLETE: what earlier builds and runs moved there goes; what this build moved stays, and one line says how much
+        ob = self.obsolete_entries(); said = []
+        with mock.patch.object(nsp, 'KEEP_OBSOLETE', True), mock.patch.object(nsp, 'BUILD_STARTED', '2026-02-01 000000'), mock.patch.object(nsp, 'say', said.append):
+            nsp.empty_obsolete(self.sh.parent)
         self.assertEqual([p.name for p in ob.iterdir()], ['2026-02-01 000000 build'])
         self.assertEqual(said, [f'no longer used: 2.0 KB in {ob}, removed after the next successful build (deleting the folder now costs nothing)'])
         said.clear()
-        with mock.patch.object(nsp, 'BUILD_STARTED', '2026-03-01 000000'), mock.patch.object(nsp, 'say', said.append): nsp.empty_obsolete(self.sh.parent)
+        with mock.patch.object(nsp, 'KEEP_OBSOLETE', True), mock.patch.object(nsp, 'BUILD_STARTED', '2026-03-01 000000'), mock.patch.object(nsp, 'say', said.append):
+            nsp.empty_obsolete(self.sh.parent)
         self.assertFalse(ob.exists()); self.assertEqual(said, [])
+
+    def test_obsolete_emptied_by_this_build(self):   # without KEEP_OBSOLETE (the default): what this build moved there goes too, and one line says how much was deleted
+        ob = self.obsolete_entries(); said = []
+        with mock.patch.object(nsp, 'KEEP_OBSOLETE', False), mock.patch.object(nsp, 'BUILD_STARTED', '2026-02-01 000000'), mock.patch.object(nsp, 'say', said.append):
+            nsp.empty_obsolete(self.sh.parent)
+        self.assertFalse(ob.exists())
+        self.assertEqual(said, [f'no longer used: 2.0 KB deleted from {ob} (KEEP_OBSOLETE=1 keeps what a build retired until the next one)'])
 
     def test_prune_shader_cache_needs_success_and_the_list(self):   # a failed build, or libraries from before the list, keep every entry
         self.build(False); self.cas(OLD)

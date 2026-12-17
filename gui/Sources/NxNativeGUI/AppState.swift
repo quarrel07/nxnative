@@ -79,6 +79,10 @@ public final class AppState {
     public var checkAfterBuild: Bool {
         didSet { defaults.set(checkAfterBuild, forKey: Keys.checkAfterBuild) }
     }
+    /// Whether a build keeps the files it retired until the next build (`KEEP_OBSOLETE=1`), not deleting them once it succeeds.
+    public var keepObsolete: Bool {
+        didSet { defaults.set(keepObsolete, forKey: Keys.keepObsolete) }
+    }
 
     // Library & Running Sessions
     public var games: [GameBundle] = []
@@ -150,6 +154,7 @@ public final class AppState {
         static let appsFolder = "gui.appsFolder"
         static let buildsFolder = "gui.buildsFolder"
         static let checkAfterBuild = "gui.checkAfterBuild"
+        static let keepObsolete = "gui.keepObsolete"
     }
 
     public init() {
@@ -206,6 +211,7 @@ public final class AppState {
         self.appsFolder = UserDefaults.standard.string(forKey: Keys.appsFolder) ?? ""
         self.buildsFolder = UserDefaults.standard.string(forKey: Keys.buildsFolder) ?? ""
         self.checkAfterBuild = UserDefaults.standard.object(forKey: Keys.checkAfterBuild) as? Bool ?? true
+        self.keepObsolete = UserDefaults.standard.bool(forKey: Keys.keepObsolete)
 
         self.buildConfig.keysPath = resolvedKeys
         if !resolvedKeys.isEmpty && resolvedKeys != savedKeys {
@@ -710,6 +716,7 @@ public final class AppState {
                 repoRoot: repoURL,
                 config: config.applyingDefaultFolders(appsFolder: appsFolder, buildsFolder: buildsFolder),
                 expectedTitleID: job.expectedTitleID,
+                extraEnv: BuildRunner.obsoleteEnv(keep: keepObsolete),
                 callbacks: callbacks
             )
         } catch {

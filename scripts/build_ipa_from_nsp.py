@@ -445,6 +445,7 @@ def _gone(func, path, exc):   # shutil.rmtree's onexc hook (Python 3.12+, the sc
 OBSOLETE = 'obsolete'   # <build folder>/obsolete: what a build or a run of the game no longer uses, in one folder to delete (retire, empty_obsolete)
 STAMP = re.compile(r'\d{4}-\d{2}-\d{2} \d{6}')   # the start of the build or run that retired an entry, as its folder there is named: <date> <HHMMSS> <what>
 BUILD_STARTED = None   # this build's start, so named (cli)
+KEEP_OBSOLETE = os.environ.get('KEEP_OBSOLETE') == '1'   # fork: what this build retired goes once it succeeds; KEEP_OBSOLETE=1 (NxNative's Settings) keeps it until the next build, to take back
 BUILD_FOLDERS = set()   # the build folders this build used (main), whose obsolete folders it empties once it succeeds
 
 
@@ -465,16 +466,18 @@ def retire(work, p):
 
 
 def empty_obsolete(work):
-    """After a successful build: the obsolete folder's entries of earlier builds and runs go (those this build retired stay until the next one, so the previous chain's files can still be
-    taken back), and one line says what is left. A run of the game retires what its pipeline archive no longer uses there too (DM_OBSOLETE, mac_run)"""
+    """After a successful build: the obsolete folder's entries of earlier builds and runs go, and those this build retired too unless KEEP_OBSOLETE (then they stay until the next one, so
+    the previous chain's files can still be taken back); one line says what was deleted, or what is left. A run of the game retires what its pipeline archive no longer uses there too (DM_OBSOLETE, mac_run)"""
     root = work / OBSOLETE
     if not root.is_dir(): return
+    gone = tree_size(root)[1]
     for e in list(root.iterdir()):
         m = STAMP.match(e.name)
-        if m and BUILD_STARTED and m.group(0) >= BUILD_STARTED: continue
+        if KEEP_OBSOLETE and m and BUILD_STARTED and m.group(0) >= BUILD_STARTED: continue
         try: rmtree(e)
         except OSError as x: say(f'[RED] could not remove {e}: {x}')
     size = tree_size(root)[1]
+    if gone > size and not KEEP_OBSOLETE: say(f'no longer used: {amount(gone - size, "B")} deleted from {root} (KEEP_OBSOLETE=1 keeps what a build retired until the next one)')
     if size: say(f'no longer used: {amount(size, "B")} in {root}, removed after the next successful build (deleting the folder now costs nothing)')
     else:
         with contextlib.suppress(OSError): root.rmdir()

@@ -57,6 +57,12 @@ public final class BuildRunner: @unchecked Sendable {
 
     public init() {}
 
+    /// The child's `KEEP_OBSOLETE`, from Settings > After a Build: "1" keeps what a build retired (its `obsolete` folder) until the next build;
+    /// "0" (also over an inherited value) lets the build delete it once it succeeds.
+    public static func obsoleteEnv(keep: Bool) -> [String: String] {
+        ["KEEP_OBSOLETE": keep ? "1" : "0"]
+    }
+
     public func start(
         pythonExecutable: String,
         repoRoot: URL,

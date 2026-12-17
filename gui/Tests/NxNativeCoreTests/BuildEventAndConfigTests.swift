@@ -193,4 +193,48 @@ final class BuildEventAndConfigTests: XCTestCase {
             XCTFail("Expected second event to be game")
         }
     }
+
+    /// Settings > After a Build reaches the build: the child sees KEEP_OBSOLETE as the setting says, over one NxNative inherited.
+    func testBuildRunnerPassesKeepObsolete() throws {
+        let tmpRepo = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nxnative-obsolete-test-\(UUID().uuidString)", isDirectory: true)
+        let scriptsDir = tmpRepo.appendingPathComponent("scripts", isDirectory: true)
+        try FileManager.default.createDirectory(at: scriptsDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpRepo) }
+        try """
+        import json, os
+        print(json.dumps({"ev": "say", "t": 1.0, "msg": os.environ.get("KEEP_OBSOLETE", "unset")}), flush=True)
+        """.write(to: scriptsDir.appendingPathComponent("build_ipa_from_nsp.py"), atomically: true, encoding: .utf8)
+
+        setenv("KEEP_OBSOLETE", "1", 1)
+        defer { unsetenv("KEEP_OBSOLETE") }
+        var cfg = BuildJobConfig()
+        cfg.inputPath = tmpRepo.path
+        cfg.platform = .macApp
+        for (keep, expected) in [(false, "0"), (true, "1")] {
+            final class Collector: @unchecked Sendable {
+                let lock = NSLock()
+                var said: [String] = []
+            }
+            let collector = Collector()
+            let exp = expectation(description: "BuildRunner completes, keep \(keep)")
+            let runner = BuildRunner()   // held: its stdout handler holds it weakly
+            try runner.start(
+                pythonExecutable: RepoLocator.autoDetectPython(),
+                repoRoot: tmpRepo,
+                config: cfg,
+                extraEnv: BuildRunner.obsoleteEnv(keep: keep),
+                callbacks: BuildRunner.Callbacks(
+                    onEvent: { ev in
+                        if case .say(let s) = ev { collector.lock.withLock { collector.said.append(s.message) } }
+                    },
+                    onStderrLine: { _ in },
+                    onComplete: { _ in exp.fulfill() }
+                )
+            )
+            wait(for: [exp], timeout: 10.0)
+            withExtendedLifetime(runner) {}
+            XCTAssertEqual(collector.lock.withLock { collector.said }, [expected])
+        }
+    }
 }
