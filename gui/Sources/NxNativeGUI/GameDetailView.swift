@@ -549,12 +549,9 @@ struct GameDetailView: View {
             case "choice":
                 Picker("", selection: Binding(
                     get: { currentValue },
-                    set: { newVal in
-                        settingValues[setting.env] = newVal
-                        game.preferences.saveSetting(setting, value: newVal)
-                    }
+                    set: { newVal in choose(setting, newVal) }
                 )) {
-                    ForEach(setting.choiceOptions, id: \.value) { opt in
+                    ForEach(setting.choiceOptions.filter { opt in opt.value == currentValue || setting.availableOptions(given: settingValues).contains { $0.value == opt.value } }, id: \.value) { opt in
                         Text(opt.label).tag(opt.value)
                     }
                 }
@@ -566,9 +563,7 @@ struct GameDetailView: View {
                 Toggle("", isOn: Binding(
                     get: { currentValue == setting.onValue },
                     set: { isOn in
-                        let newVal = isOn ? setting.onValue : setting.offValue
-                        settingValues[setting.env] = newVal
-                        game.preferences.saveSetting(setting, value: newVal)
+                        choose(setting, isOn ? setting.onValue : setting.offValue)
                     }
                 ))
                 .labelsHidden()
@@ -588,9 +583,7 @@ struct GameDetailView: View {
                                 set: { newVal in
                                     let snapped = (newVal / spec.step).rounded() * spec.step
                                     let clamped = min(max(snapped, spec.bounds.lowerBound), spec.bounds.upperBound)
-                                    let formatted = String(format: "%.2f", clamped)
-                                    settingValues[setting.env] = formatted
-                                    game.preferences.saveSetting(setting, value: formatted)
+                                    choose(setting, String(format: "%.2f", clamped))
                                 }
                             ),
                             in: spec.bounds,
@@ -1033,6 +1026,22 @@ struct GameDetailView: View {
         }
     }
 
+    /// Saves a choice, then moves any choice it made unavailable (option_needs: 120 fps when Variable frame rate turns off on a build without a 120 Hz step) to the
+    /// one the game would run instead, so the screen always shows what the game does.
+    private func choose(_ setting: LauncherSetting, _ value: String) {
+        settingValues[setting.env] = value
+        game.preferences.saveSetting(setting, value: value)
+        settleDependencies()
+    }
+
+    private func settleDependencies() {
+        guard let file = settingsFile else { return }
+        for (env, value) in file.settings.dependencyChanges(given: settingValues, fixed: Set(envOverrides.keys)) {
+            settingValues[env] = value
+            if let s = file.settings.first(where: { $0.env == env }) { game.preferences.saveSetting(s, value: value) }
+        }
+    }
+
     private func reloadSettings() {
         let overrides = PreferencesStore.mergedEnvOverrides(
             playerEnvURL: game.playerEnvURL,
@@ -1042,6 +1051,7 @@ struct GameDetailView: View {
         settingsFile = game.loadSettingsFile()
         if let file = settingsFile {
             settingValues = game.preferences.loadValues(for: file.settings, envOverrides: overrides)
+            settleDependencies()   // a choice saved before it depended on another row
         } else {
             settingValues = [:]
         }

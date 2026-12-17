@@ -173,6 +173,25 @@ private func gzipTest(_ text: String) -> Data {
         LauncherModel([aspect], defaults: d).apply(persist: false)
         expect(String(cString: getenv("DM_SCREEN_ASPECT")) == "0", "without the screen, a launch override wins over the launcher.json default")
         unsetenv("DM_SCREEN_ASPECT"); setenv("DM_ENV_LAUNCH_KEYS", "", 1)
+        // option_needs: 120 fps only with Variable frame rate on (a build without a 120 Hz step); turning it off moves the row to 60, what the host runs
+        let rate = try! JSONDecoder().decode(Setting.self, from: Data(#"{"env":"DM_FPS_TARGET","kind":"choice","label":"Frame rate","note":"","default":"0","options":[["0","Game's own"],["30","30 fps"],["60","60 fps"],["120","120 fps"]],"option_needs":{"120":"DM_VARIABLE_STEP=1"}}"#.utf8))
+        let vrr = try! JSONDecoder().decode(Setting.self, from: Data(#"{"env":"DM_VARIABLE_STEP","kind":"toggle","label":"Variable frame rate","note":"","default":"0","needs":"DM_FPS_TARGET=60|120"}"#.utf8))
+        let dyn = try! JSONDecoder().decode(Setting.self, from: Data(#"{"env":"DM_DYNAMIC_RESOLUTION","kind":"toggle","label":"Dynamic resolution","note":"","default":"0","needs":"DM_OPMODE=1&DM_RENDER_SCALE>1"}"#.utf8))
+        let savedRate = d.object(forKey: "launcher.DM_FPS_TARGET"), savedVrr = d.object(forKey: "launcher.DM_VARIABLE_STEP")   // put back after: the checks below read them
+        d.set("120", forKey: "launcher.DM_FPS_TARGET"); d.set("1", forKey: "launcher.DM_VARIABLE_STEP")
+        let rm = LauncherModel([rate, vrr, dyn], defaults: d)
+        expect(rm.values["DM_FPS_TARGET"] == "120" && offeredOptions(rate, current: "60", values: rm.values).map { $0[0] } == ["0", "30", "60", "120"], "120 fps with Variable frame rate on stays and is offered")
+        rm.values["DM_VARIABLE_STEP"] = "0"
+        expect(rm.values["DM_FPS_TARGET"] == "60" && offeredOptions(rate, current: "60", values: rm.values).map { $0[0] } == ["0", "30", "60"], "Variable frame rate off: 120 fps moves to 60 and is not offered")
+        d.set("0", forKey: "launcher.DM_VARIABLE_STEP")
+        expect(LauncherModel([rate, vrr, dyn], defaults: d).values["DM_FPS_TARGET"] == "60", "a saved 120 fps without Variable frame rate loads as 60")
+        d.set(savedRate, forKey: "launcher.DM_FPS_TARGET"); d.set(savedVrr, forKey: "launcher.DM_VARIABLE_STEP")
+        rm.values["DM_OPMODE"] = "1"; rm.values["DM_RENDER_SCALE"] = "1.00"
+        expect(!rm.visible(dyn), "needs with >: hidden at a render scale of 1.0")
+        rm.values["DM_RENDER_SCALE"] = "1.50"
+        expect(rm.visible(dyn), "needs with > and &: shown docked above 1.0")
+        rm.values["DM_OPMODE"] = "0"
+        expect(!rm.visible(dyn), "needs with &: hidden in handheld")
         setenv("DM_SAVED_CHOICES", "0", 1); unsetenv("DM_FPS_TARGET"); unsetenv("DM_PSO_MTL4")
         let plain = LauncherModel(file.settings, defaults: d)
         expect(plain.values["DM_FPS_TARGET"] == fps.def, "DM_SAVED_CHOICES=0 starts from the defaults")

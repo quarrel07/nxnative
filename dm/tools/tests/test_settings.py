@@ -79,6 +79,48 @@ class FrameRateOption(unittest.TestCase):
                     self.assertEqual(rows['DM_FPS_TARGET']['options'], [['0', "Game's own"], ['30', '30 fps'], ['60', '60 fps'], ['120', '120 fps']], platform)
                     self.assertEqual(rows['DM_VARIABLE_STEP']['needs'], 'DM_FPS_TARGET=60|120', platform)
 
+class ChoicesThatWork(unittest.TestCase):
+    """No choice that does nothing or runs something else: the stubs' capabilities (patches.py) take away the choices they do not follow"""
+    def rows(self, gid, header):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(settings.nacp, 'languages', return_value=['en-US']), \
+                patch.dict(settings.os.environ, {'SETTINGS_PLATFORM': 'mac', 'GFXAPI': 'nvn'}):
+            (Path(tmp) / 'main.fixups.tsv').write_text(''.join(f'# {k}\t{v}\n' for k, v in header.items()))
+            return {s['env']: s for s in settings.build(gid, tmp, 'unused')['settings']}
+
+    def test_120_needs_variable_frame_rate_without_a_120_hz_step(self):
+        """loader.c dm_fps_state_apply: 120 without measured intervals takes FRAME_STEP_120, else it runs 60"""
+        totk = self.rows('0400F2C0115B6001', {'FPS_STATE_OFF': '0x3c34000', 'FRAME_STEP_VARIABLE': 1})['DM_FPS_TARGET']
+        self.assertEqual(totk['option_needs'], {'120': 'DM_VARIABLE_STEP=1'})
+        oot = self.rows('0400486024DEC000', {'FRAME_STEP_120': 1, 'FRAME_STEP_VARIABLE': 1})['DM_FPS_TARGET']
+        self.assertNotIn('option_needs', oot)   # ticks of 1/120 s: 120 holds without measured intervals
+        nier = self.rows('010056B015FE8000', {})['DM_FPS_TARGET']
+        self.assertNotIn('option_needs', nier)   # no 120 offered, so nothing to say about it
+
+    def test_no_30_where_the_game_clock_slows_at_30(self):
+        rows = self.rows('010012101468C000', {'FRAME_STEP_VARIABLE': 1, 'FRAME_STEP_NO_30': 1})
+        self.assertEqual([o[0] for o in rows['DM_FPS_TARGET']['options']], ['0', '60', '120'])
+        rows = self.rows('010012101468C000', {'FRAME_STEP_VARIABLE': 1})
+        self.assertEqual([o[0] for o in rows['DM_FPS_TARGET']['options']], ['0', '30', '60', '120'])
+
+    def test_render_scale_and_dynamic_resolution_only_where_they_act(self):
+        base = {'RENDER_SCALE': '3', 'DYNAMIC_RESOLUTION': 1}
+        rows = self.rows('010012101468C000', base)
+        self.assertEqual((rows['DM_RENDER_SCALE']['min'], 'needs' in rows['DM_RENDER_SCALE'], 'needs' in rows['DM_DYNAMIC_RESOLUTION']), (0.5, False, False))
+        rows = self.rows('010012101468C000', dict(base, RENDER_SCALE_ABOVE_ONE=1, RESOLUTION_DOCKED=1, DYNAMIC_RESOLUTION_ABOVE_ONE=1))
+        self.assertEqual((rows['DM_RENDER_SCALE']['min'], rows['DM_RENDER_SCALE']['max']), (1.0, 3.0))
+        self.assertEqual(rows['DM_RENDER_SCALE']['needs'], 'DM_OPMODE=1')
+        self.assertEqual(rows['DM_DYNAMIC_RESOLUTION']['needs'], 'DM_OPMODE=1&DM_RENDER_SCALE>1')
+        rows = self.rows('01006BB00C6F0000', dict(base, RENDER_SCALE_ABOVE_ONE=1, RESOLUTION_DOCKED=1))
+        self.assertEqual(rows['DM_DYNAMIC_RESOLUTION']['needs'], 'DM_OPMODE=1')
+
+    def test_needs_forms_are_strict(self):
+        self.assertEqual(settings.meta('needs=DM_OPMODE=1@fixups:X&DM_RENDER_SCALE>1@!fixups:Y', 1), {'needs': 'DM_OPMODE=1@fixups:X&DM_RENDER_SCALE>1@!fixups:Y'})
+        self.assertEqual(settings.meta('option_needs=120:DM_VARIABLE_STEP=1@!fixups:FRAME_STEP_120', 1), {'option_needs': '120:DM_VARIABLE_STEP=1@!fixups:FRAME_STEP_120'})
+        for bad in ('needs=DM_OPMODE', 'needs=DM_OPMODE=1&', 'option_needs=DM_VARIABLE_STEP=1', 'needs=DM_RENDER_SCALE>x'):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                settings.meta(bad, 1)
+
+
 class UpscalerSetting(unittest.TestCase):
     def test_only_for_games_naming_their_upscaler(self):
         with tempfile.TemporaryDirectory() as tmp,patch.object(settings.nacp,'languages',return_value=['en-US']):

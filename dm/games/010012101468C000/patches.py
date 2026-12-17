@@ -164,6 +164,9 @@ def render_size(ctx):
     emit(B(here(), dg)); emit(0x1e2e1000); emit(0xd65f03c0)   # b GetResolutionScale | fmov s0,#1.0; ret
     put(dc, [BL(dc, s)], '[local render scale] the 3D at the full target size while scaled, unless DM_DYNAMIC_RESOLUTION is on (the game\'s own resolution drops)')
     ctx.capabilities.add('DYNAMIC_RESOLUTION')
+    ctx.capabilities.add('DYNAMIC_RESOLUTION_ABOVE_ONE')   # the launcher: at 1.0 or less both positions give the game's own answer, so the switch is offered above 1.0 only
+    ctx.capabilities.add('RENDER_SCALE_ABOVE_ONE')         # the launcher: scales of 1.0 or less keep the game's sizes, so the render scale starts at 1.0
+    ctx.capabilities.add('RESOLUTION_DOCKED')              # the launcher: handheld (1024x576) is not scaled
 
     ctx.render_scale = 3   # the largest scale the stubs take (4800x2700)
 
@@ -243,6 +246,8 @@ def game_clock(ctx):
         emit(B(here(), a + 8))
         put(a, [B(a, s), 0xd503201f], f'[local] pause screen {"timer" if d == 8 else "nodes"}: the latched step, else the game\'s 1/60 s')
     ctx.capabilities.add('FRAME_STEP_VARIABLE')
+    # The launcher: whole-vsync steps leave the game's ticks of 1/60 s, at most one a frame's time, so a 30 fps cap runs the game at half speed: no 30 fps choice
+    ctx.capabilities.add('FRAME_STEP_NO_30')
 
 
 def render_step(ctx):   # one frame step rule a module: the render size and the clock

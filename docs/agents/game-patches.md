@@ -720,7 +720,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
   </details>
 
   - render scale stub (the launcher offers DM_RENDER_SCALE)
-  - launcher capabilities: FRAME_STEP_VARIABLE
+  - launcher capabilities: FRAME_STEP_VARIABLE, RENDER_SCALE_ABOVE_ONE
 
 ### Metroid Prime 4: Beyond – Nintendo Switch 2 Edition
 
@@ -759,7 +759,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 - **`game`**, rendering, at goal, judgement: render size from the host's render scale (local experiment). The 1600x900 docked size is a constant at fixed places of this build, each word checked before it is replaced; no build ID is asked for, but a build whose words differ gets no stub; a local experiment
 - **`game`**, frame rate, at goal, judgement: game clock from measured frame intervals (DM_VARIABLE_STEP). CGameArchitectureSupport::Update's tick step and the two simulation step getters at fixed places of this build, each word checked before it is replaced
 
-- **anchored frame step** (`structural`, `main` of builds without FRAME_STEP): render size from the host's render scale (local experiment) and the game clock from measured frame intervals: its image-anchored locator, its sites checked in each build's code; on the reviewed builds `+0xf33ec`, `+0xf3b28`, `+0xf3b34`, `+0x11cd98`, `+0x11cda8`, `+0x1a4a78`, `+0x1a4a80`, `+0x3a3784`, `+0x3c513c`, `+0x3c5144`, `+0x3c52c0`, `+0x3c52c8`, `+0x3c5d38`, `+0x3c5d40`, `+0x3c6f54`, `+0x3c6f64`, `+0x3c70bc`, `+0xb2f1fc`, `+0xb303e0`, `+0xb31ef4`, `+0xb4b354`, `+0xbe4a4c`, `+0xfa0228`, `+0xfa0670`, `+0xfafbc8` in it; launcher capabilities: DYNAMIC_RESOLUTION, FRAME_STEP_VARIABLE
+- **anchored frame step** (`structural`, `main` of builds without FRAME_STEP): render size from the host's render scale (local experiment) and the game clock from measured frame intervals: its image-anchored locator, its sites checked in each build's code; on the reviewed builds `+0xf33ec`, `+0xf3b28`, `+0xf3b34`, `+0x11cd98`, `+0x11cda8`, `+0x1a4a78`, `+0x1a4a80`, `+0x3a3784`, `+0x3c513c`, `+0x3c5144`, `+0x3c52c0`, `+0x3c52c8`, `+0x3c5d38`, `+0x3c5d40`, `+0x3c6f54`, `+0x3c6f64`, `+0x3c70bc`, `+0xb2f1fc`, `+0xb303e0`, `+0xb31ef4`, `+0xb4b354`, `+0xbe4a4c`, `+0xfa0228`, `+0xfa0670`, `+0xfafbc8` in it; launcher capabilities: DYNAMIC_RESOLUTION, DYNAMIC_RESOLUTION_ABOVE_ONE, FRAME_STEP_NO_30, FRAME_STEP_VARIABLE, RENDER_SCALE_ABOVE_ONE, RESOLUTION_DOCKED
 
 ### Minecraft Dungeons II
 
@@ -1215,7 +1215,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 - **`build`**, frame rate, at goal, judgement: the camera's approach and parameter fractions follow the update's step. The follow component main+0xc2120 and its parameter step main+0xc3190 of this build, and the powf import at main+0x1431990
 - **`build`**, frame rate, at goal, judgement: actor states' per-update approach fractions follow the update's step. Thirteen fraction sites and one per-update cap (main+0x18e578 to main+0xe86b28) of this build and the powf import at main+0x1431990
 
-- **1.1.0 `main`** `909e904a…` ([patches.py:432](../../dm/games/01006BB00C6F0000/patches.py#L432))
+- **1.1.0 `main`** `909e904a…` ([patches.py:434](../../dm/games/01006BB00C6F0000/patches.py#L434))
   <details><summary>65 frame-step sites</summary>
 
   - frame step `+0xaa6c`: [local render scale] graphics heap (750 MB) grown by the render-target pool's growth
@@ -1287,7 +1287,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
   </details>
 
   - render scale stub (the launcher offers DM_RENDER_SCALE)
-  - launcher capabilities: DYNAMIC_RESOLUTION, FRAME_STEP_VARIABLE
+  - launcher capabilities: DYNAMIC_RESOLUTION, FRAME_STEP_VARIABLE, RENDER_SCALE_ABOVE_ONE, RESOLUTION_DOCKED
 - **anchored cut** (`structural`, `main` of builds without CUTS): PhysX completion task release: its image-anchored locator
 
 ### The Legend of Zelda: Ocarina of Time

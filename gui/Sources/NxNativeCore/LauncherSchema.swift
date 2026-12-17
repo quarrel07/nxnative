@@ -39,6 +39,8 @@ public struct LauncherSetting: Decodable, Identifiable, Sendable, Equatable {
     public let defaultValue: String
     public let section: String?
     public let needs: String?
+    /// `{"<value>": "<needs>"}`: a choice offered only while that dependency holds (120 fps with Variable frame rate on, where the build has no 120 Hz step).
+    public var optionNeeds: [String: String]? = nil
     public let level: String?
     public let base: BaseSize?
     public let options: [[String]]?
@@ -100,14 +102,41 @@ public struct LauncherSetting: Decodable, Identifiable, Sendable, Equatable {
         }
     }
 
-    /// Evaluates the optional `needs` dependency (`<VAR>=<value>`, or `<VAR>=<a>|<b>` for any of several values).
-    /// A row naming a variable not present in the game's settings stays visible.
+    /// Evaluates a `needs` dependency: parts joined by `&`, each `<VAR>=<value>` (`<VAR>=<a>|<b>` for any of several values) or `<VAR>><number>` (a range above it).
+    /// A part naming a variable not present in the game's settings holds.
+    public static func needsHold(_ needs: String, given values: [String: String]) -> Bool {
+        needs.split(separator: "&").allSatisfy { part in
+            if let eq = part.firstIndex(of: "=") {
+                guard let current = values[String(part[..<eq])] else { return true }
+                return part[part.index(after: eq)...].split(separator: "|", omittingEmptySubsequences: false).contains { $0 == current }
+            }
+            if let gt = part.firstIndex(of: ">") {
+                guard let current = values[String(part[..<gt])] else { return true }
+                guard let v = Double(current), let floor = Double(part[part.index(after: gt)...]) else { return false }
+                return v > floor + 1e-9
+            }
+            return true
+        }
+    }
+
+    /// Evaluates the optional `needs` dependency (see `needsHold`).
     public func isVisible(given values: [String: String]) -> Bool {
-        guard let needs, let eq = needs.firstIndex(of: "=") else { return true }
-        let depKey = String(needs[..<eq])
-        let expected = String(needs[needs.index(after: eq)...])
-        guard let current = values[depKey] else { return true }
-        return expected.split(separator: "|", omittingEmptySubsequences: false).contains { $0 == current }
+        guard let needs else { return true }
+        return Self.needsHold(needs, given: values)
+    }
+
+    /// The choices offered with these values: those whose `option_needs` holds.
+    public func availableOptions(given values: [String: String]) -> [(value: String, label: String)] {
+        choiceOptions.filter { opt in optionNeeds?[opt.value].map { Self.needsHold($0, given: values) } ?? true }
+    }
+
+    /// A choice that is no longer offered moves to the nearest one listed before it that is (120 fps → 60 fps, as the host itself does), else the first offered; nil when `value` stays.
+    public func fallback(for value: String, given values: [String: String]) -> String? {
+        guard kind == "choice", let need = optionNeeds?[value], !Self.needsHold(need, given: values) else { return nil }
+        let offered = availableOptions(given: values).map(\.value)
+        let all = choiceOptions.map(\.value)
+        if let i = all.firstIndex(of: value), let before = all[..<i].last(where: { offered.contains($0) }) { return before }
+        return offered.first
     }
 
     /// Formats a range value as percentage and, when `base` is available, pixel resolution.
@@ -128,10 +157,25 @@ public struct LauncherSetting: Decodable, Identifiable, Sendable, Equatable {
         case env, kind, label, note
         case defaultValue = "default"
         case section, needs, level, base, options, min, max, step, on, off
+        case optionNeeds = "option_needs"
     }
 }
 
 public extension Array where Element == LauncherSetting {
+    /// The choices that change because another row made them unavailable (`option_needs`), each moved by `fallback`; values in `fixed` (env.txt) stay.
+    func dependencyChanges(given values: [String: String], fixed: Set<String> = []) -> [String: String] {
+        var now = values, changes: [String: String] = [:]
+        for _ in 0..<count {   // a change can make another choice unavailable; the list is finite, so this settles
+            var moved = false
+            for s in self where !fixed.contains(s.env) {
+                let current = now[s.env] ?? s.defaultValue
+                if let to = s.fallback(for: current, given: now), to != current { now[s.env] = to; changes[s.env] = to; moved = true }
+            }
+            if !moved { break }
+        }
+        return changes
+    }
+
     /// Preserves section ordering by first appearance, per `docs/frontends.md`.
     func orderedSections(basicOnly: Bool? = nil) -> [String] {
         let filtered: [LauncherSetting]

@@ -426,6 +426,8 @@ def render_size(ctx):
     put(0xc280ac, [B(0xc280ac, s)], '[local] ObjOshin approach: the cap per update times n = 60 x the step')
     ctx.capabilities.add('FRAME_STEP_VARIABLE')
     ctx.capabilities.add('DYNAMIC_RESOLUTION')
+    ctx.capabilities.add('RENDER_SCALE_ABOVE_ONE')   # the launcher: scales of 1.0 or less keep the game's sizes (scale() above), so the render scale starts at 1.0
+    ctx.capabilities.add('RESOLUTION_DOCKED')        # the launcher: render scale and dynamic resolution change the docked sizes only (handheld keeps the game's)
     ctx.render_scale = 3.1   # the largest scale the stubs take (5952x3348): from 3.11 on the render-target pool's size no longer fits the game's 32 bits
 
 

@@ -250,7 +250,7 @@ struct SettingLine: View, Equatable {
         self.s = s
         let v = m.values[s.env] ?? s.def
         value = v
-        options = offeredOptions(s, current: v)
+        options = offeredOptions(s, current: v, values: m.values)
         fixedBy = m.fixed.contains(s.env) ? (m.fromLaunch.contains(s.env) ? "Set at launch" : "Set by an env file") : nil
         handheld = s.base != nil && m.handheld
         set = { [weak m] in m?.values[s.env] = $0 }

@@ -14,9 +14,15 @@ SECTIONS = ('Game', 'Controls', 'Performance')   # headings on the single settin
 SCHEMA = 1   # launcher.json's version (docs/launcher.schema.json); it grows only by optional fields, so a reader of 1 reads every 1
 # The meta column's keys, each with the pattern its value must match. A key is added here, in docs/frontends.md and in
 # docs/launcher.schema.json together (test_launcher_settings.py checks that the three agree); a reader ignores keys it does not know
+NEEDS = r'DM_[A-Z0-9_]+(?:=[^;=|&@]+(?:\|[^;=|&@]+)*|>-?[0-9.]+)(?:@!?[a-z]+:?[A-Za-z0-9_]*)?'   # one part of a needs: <VAR>=<a>[|<b>...] or <VAR>><number>, [@<cond>]
 META = {
     'level': r'basic',                       # a setting a front end shows first; without it, the front end decides
-    'needs': r'DM_[A-Z0-9_]+=[^;=|]+(?:\|[^;=|]+)*',   # <VAR>=<value>[|<value>...]: a sub-setting, drawn only while the row that sets <VAR> has one of those values
+    # <VAR>=<value>[|<value>...] or <VAR>><number> (a range above it), joined by &: a sub-setting, drawn only while each holds. In settings.tsv a part may end in @<cond>, a shown
+    # condition for the game (fixups:<KEY>, !fixups:<KEY>, ...): the part is kept only where that holds, and the written list carries the parts kept
+    'needs': NEEDS + r'(?:&' + NEEDS + r')*',
+    # <value>:<needs part>[@<cond>]: that choice is offered only while the part holds (120 fps with Variable frame rate on, on a build without FRAME_STEP_120); written as
+    # {"<value>": "<needs>"} in option_needs. One choice a row, for now
+    'option_needs': r'[^;:=]+:' + NEEDS,
 }
 
 
@@ -100,8 +106,9 @@ def build(gid, patched, control, other_programs=()):
         return macros[name].strip('"')
 
     def shown(cond, n):
-        if '|' in cond: return any(shown(c, n) for c in cond.split('|'))
+        if '|' in cond and not cond.startswith('!'): return any(shown(c, n) for c in cond.split('|'))
         if '&' in cond: return all(shown(c, n) for c in cond.split('&'))
+        if cond.startswith('!'): return not shown(cond[1:], n)   # !<cond>: that condition does not hold (one condition, no | or &)
         if cond == 'always': return True
         if cond == 'mac-mic': return mac_mic
         if cond == 'vi-hdr':
@@ -148,26 +155,44 @@ def build(gid, patched, control, other_programs=()):
         parts = v.split('?', 1)
         return len(parts) == 1 or shown(parts[1], n)
 
+    kinds = {r[1][0]: r[1][1] for r in rows()}
+
+    def needs_part(part, n):   # one part of a needs, checked against the row it names; None when its @<cond> does not hold for this game
+        part, _, when = part.partition('@')
+        need, op, want = re.match(r'(DM_[A-Z0-9_]+)([=>])(.*)', part).groups()
+        if need not in table: sys.exit(f'settings.tsv:{n}: needs names a variable no row sets: {part}')
+        if op == '>' and kinds[need] != 'range': sys.exit(f'settings.tsv:{n}: needs {need}>{want}: > compares a range row only')
+        can = table[need]
+        for w in want.split('|') if op == '=' else ():
+            if can is not None and w not in can: sys.exit(f'settings.tsv:{n}: needs a value {need} never takes: {w} (it takes {", ".join(sorted(can))})')
+        return part if not when or shown(when, n) else None
+
     out, table, base = [], {r[1][0]: takes(r[1][1], r[1][2]) for r in rows()}, render_base(g)
     for n, (var, kind, values, default, cond, section, label, note, extra) in rows():
         m = meta(extra, n)
         if 'needs' in m:
-            need, want = m['needs'].split('=', 1)
-            if need not in table: sys.exit(f'settings.tsv:{n}: needs names a variable no row sets: {m["needs"]}')
-            can = table[need]
-            for w in want.split('|'):
-                if can is not None and w not in can: sys.exit(f'settings.tsv:{n}: needs a value {need} never takes: {w} (it takes {", ".join(sorted(can))})')
+            kept = [p for p in (needs_part(p, n) for p in m.pop('needs').split('&')) if p]
+            if kept: m['needs'] = '&'.join(kept)
+        if 'option_needs' in m:
+            choice, _, part = m.pop('option_needs').partition(':')
+            if kind != 'choice' or choice not in table[var]: sys.exit(f'settings.tsv:{n}: option_needs names a choice the row does not have: {choice}')
+            if (part := needs_part(part, n)): m['option_needs'] = {choice: part}
         if not shown(cond, n): continue
         s = {'env': var, 'kind': kind, 'section': section, 'label': label, 'note': note, 'default': value(default, n), **m}
         if var == 'DM_RENDER_SCALE' and base: s['base'] = base   # the render scale in pixels, for the console mode chosen
         if kind == 'choice':
             opts = [list(l) for l in langs] if values == 'languages' else [v.split('?', 1)[0].split('=', 1) for v in values.split(',') if offered(v, n)]
             if any(len(o) != 2 for o in opts): sys.exit(f'settings.tsv:{n}: choice values are value=label,...')
+            if 'option_needs' in s:   # only for a choice this game offers
+                kept = {k: v for k, v in s['option_needs'].items() if any(o[0] == k for o in opts)}
+                if kept: s['option_needs'] = kept
+                else: del s['option_needs']
             if s['default'] not in [o[0] for o in opts]: s['default'] = opts[0][0]   # a default the game does not offer (a language it lacks): its first
             s['options'] = opts
             if values == 'languages' and not have: s['note'] = UNKNOWN_LANGUAGES
         elif kind == 'range':
             lo, hi, st = (float(x) for x in values.split(':'))
+            if var == 'DM_RENDER_SCALE' and 'RENDER_SCALE_ABOVE_ONE' in keys: lo = max(lo, 1.0)   # stubs that keep the game's sizes at 1.0 or less: nothing to choose below it
             if var == 'DM_RENDER_SCALE' and keys.get('RENDER_SCALE', '1') != '1':   # a stub that also raises the size: up to its largest scale (the rewriter's RENDER_SCALE, hex as every header value)
                 hi = float(int(keys['RENDER_SCALE'], 16))
             if var == 'DM_RENDER_SCALE' and 'RENDER_SCALE_TENTHS' in keys: hi = int(keys['RENDER_SCALE_TENTHS'], 16) / 10   # a largest scale that is not whole (3.1)

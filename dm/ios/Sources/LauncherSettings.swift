@@ -5,7 +5,8 @@ import Combine
 struct Setting: Decodable, Identifiable {
     let env, kind, label, note, def: String
     let section: String?   // heading on the settings screen; absent in older bundles
-    let needs: String?     // "<VAR>=<value>": a sub-setting, drawn only while that setting has that value
+    let needs: String?     // "<VAR>=<value>" ("<VAR>=<a>|<b>", "<VAR>><number>", parts joined by &): a sub-setting, drawn only while each holds (needsHold)
+    let optionNeeds: [String: String]?   // {"<value>": "<needs>"}: a choice offered only while that holds (120 fps with Variable frame rate on, without a 120 Hz step)
     let level: String?     // "basic": shown first (the Mac window's Basic settings); any other or none: Advanced settings. The iPhone keeps one list
     let base: Base?        // render scale: the 3D views' size at 1.0, docked and handheld, for the size in pixels (the Mac window)
     struct Base: Decodable { let docked, handheld: [Int] }
@@ -40,15 +41,35 @@ struct Setting: Decodable, Identifiable {
         default: return true
         }
     }
-    enum CodingKeys: String, CodingKey { case env, kind, label, note, def = "default", section, needs, level, base, options, min, max, step, on, off }
+    enum CodingKeys: String, CodingKey { case env, kind, label, note, def = "default", section, needs, level, base, options, min, max, step, on, off, optionNeeds = "option_needs" }
+}
+
+// A needs: parts joined by &, each <VAR>=<value>[|<value>...] or <VAR>><number> (a range above it); a part naming a setting this game does not have holds
+func needsHold(_ needs: String, _ values: [String: String]) -> Bool {
+    needs.split(separator: "&").allSatisfy { part in
+        if let eq = part.firstIndex(of: "=") {
+            guard let v = values[String(part[..<eq])] else { return true }
+            return part[part.index(after: eq)...].split(separator: "|", omittingEmptySubsequences: false).contains { $0 == v }
+        }
+        if let gt = part.firstIndex(of: ">") {
+            guard let v = values[String(part[..<gt])] else { return true }
+            guard let n = Double(v), let floor = Double(part[part.index(after: gt)...]) else { return false }
+            return n > floor + 1e-9
+        }
+        return true
+    }
+}
+// Whether a choice is offered with these values (option_needs)
+func optionHolds(_ s: Setting, _ value: String, _ values: [String: String]) -> Bool {
+    s.optionNeeds?[value].map { needsHold($0, values) } ?? true
 }
 struct SettingsFile: Decodable { let settings: [Setting] }
 
 // The Frame rate row offers 40 and 120 only where the screen shows 120 Hz: on an iPhone or iPad the host's reading of the game's screen (front_ios.m front_screen_max_fps:
 // 60 on a screen below 120 Hz and in Low Power Mode, where the host holds 30 or 60 anyway, hle_nvn.c fps40_refused / high_cap_tick). The value in use stays listed, so a
 // choice made on another screen is not dropped. The Mac app's window keeps every option: its display can change under the window
-func offeredOptions(_ s: Setting, current: String?) -> [[String]] {
-    let options = s.options ?? []
+func offeredOptions(_ s: Setting, current: String?, values: [String: String] = [:]) -> [[String]] {
+    let options = (s.options ?? []).filter { $0[0] == current || optionHolds(s, $0[0], values) }   // option_needs: not offered while what it needs is off
     #if canImport(UIKit)
     guard s.env == "DM_FPS_TARGET", front_screen_max_fps() < 120 else { return options }
     return options.filter { ($0[0] != "120" && $0[0] != "40") || $0[0] == current }
@@ -62,7 +83,7 @@ final class LauncherModel: ObservableObject {
     let fixed: Set<String>      // set by an env file or by the launch environment: shown, not changed
     let fromLaunch: Set<String>   // of those, the ones the launch environment set (a front end's launch overrides, Xcode; DM_ENV_LAUNCH_KEYS from launcher.c or main.m)
     let ignoreSaved: Bool   // DM_SAVED_CHOICES=0: start from the defaults, and leave the saved choices as they are
-    @Published var values: [String: String] = [:]
+    @Published var values: [String: String] = [:] { didSet { settle() } }
     @Published private(set) var padPrefsChanged = false
 
     private static let padPrefKeys = ["DmMenuPosition", "DmPadSwapFace", "DmPadShow", "DmPadScale", "DmPadOpacity"]
@@ -102,6 +123,25 @@ final class LauncherModel: ObservableObject {
                 values[s.env] = s.def
             }
         }
+        settle()   // a choice saved before it depended on another row
+    }
+
+    // A choice another row made unavailable (option_needs: 120 fps when Variable frame rate turns off, on a build without a 120 Hz step) moves to the nearest one listed
+    // before it that is offered (60 fps, what the host would run), else the first offered, so the screen shows what the game does. Values an env file or the launch set stay.
+    // A move here may run settle again through didSet; that run finds nothing left to move, as each move takes a choice that is offered
+    private func settle() {
+        for _ in settings.indices {
+            var moved = false
+            for s in settings where s.kind == "choice" && !fixed.contains(s.env) {
+                let v = values[s.env] ?? s.def
+                guard !optionHolds(s, v, values) else { continue }
+                let all = (s.options ?? []).map { $0[0] }, ok = all.filter { optionHolds(s, $0, values) }
+                guard let to = all.firstIndex(of: v).flatMap({ i in all[..<i].last(where: ok.contains) }) ?? ok.first else { continue }
+                fputs("launcher: \(s.env)=\(v) not offered with these settings; \(s.env)=\(to)\n", stderr)
+                values[s.env] = to; moved = true
+            }
+            if !moved { break }
+        }
     }
 
     var sections: [String] {
@@ -111,10 +151,8 @@ final class LauncherModel: ObservableObject {
     // setting that cannot do anything is not offered (an upscaler's detail with the upscaler off, rumble strength
     // with rumble off). A row naming a setting this game does not have stays drawn, as it has nothing to hide behind
     func visible(_ s: Setting) -> Bool {
-        guard let n = s.needs, let eq = n.firstIndex(of: "=") else { return true }
-        let key = String(n[n.startIndex..<eq]), want = String(n[n.index(after: eq)...])
-        guard let v = values[key] else { return true }
-        return want.split(separator: "|", omittingEmptySubsequences: false).contains { $0 == v }
+        guard let n = s.needs else { return true }
+        return needsHold(n, values)
     }
     func rows(in section: String) -> [Setting] { settings.filter { $0.sectionTitle == section && visible($0) } }
     // The Mac window: Basic settings first, then Advanced settings, each in the list's sections and order

@@ -175,6 +175,7 @@ def render_size(ctx):
     emit(B(here(), 0x14d17c))
     ctx.put(at, [BL(at, s)], '[local render scale] the map\'s scissor (the passes it records itself)')
 
+    ctx.capabilities.add('RENDER_SCALE_ABOVE_ONE')   # the launcher: scales of 1.0 or less keep the game's sizes, so the render scale starts at 1.0
     ctx.render_scale = 3   # the largest scale the stubs take (4800x2700)
 
 
