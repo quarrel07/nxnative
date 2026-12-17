@@ -91,10 +91,12 @@ static int applet_depth, applet_opens, applet_closes_at_depth0;   // hle_oe.c: t
 void dm_applet_enter(const char *name) { (void)name; applet_depth++; applet_opens++; }
 void dm_applet_leave(void) { applet_closes_at_depth0 += --applet_depth == 0; }
 
-static uint64_t buttons_of(uint32_t id, uint32_t style) { NpadState s; fill(&s, id, style); return s.attributes ? s.buttons & 0xffff : 0; }
-static int32_t lx_of(uint32_t id) { NpadState s; fill(&s, id, STYLE_FULLKEY); return s.lx; }
+// The helpers read as a game does, one read a frame (60 Hz): a controller's press stays shown for 15 ms from the read that first saw it (press_min)
+static void next_frame(void) { guest_now += 16666667ull; }
+static uint64_t buttons_of(uint32_t id, uint32_t style) { NpadState s; next_frame(); fill(&s, id, style); return s.attributes ? s.buttons & 0xffff : 0; }
+static int32_t lx_of(uint32_t id) { NpadState s; next_frame(); fill(&s, id, STYLE_FULLKEY); return s.lx; }
 static void ids(const uint32_t *v, uint64_t n) { h_hid_SetIds(v, n); }
-static NpadState npad_of(uint32_t id, uint32_t style) { NpadState s; fill(&s, id, style); return s; }   // all of it, the rail buttons (bits 24..27) included
+static NpadState npad_of(uint32_t id, uint32_t style) { NpadState s; next_frame(); fill(&s, id, style); return s; }   // all of it, the rail buttons (bits 24..27) included
 
 static void t_slots(void) {
     pad_slots s; memset(&s, 0, sizeof s);
@@ -2047,6 +2049,54 @@ static void t_bind_gap(void) {
     dm_pad_players(0x1); g_signals = 0; g_signalled = NULL;
 }
 
+// A controller's press is shown to every read for 15 ms from the first read that saw it: Tears of the Kingdom (Switch 2) reads player 1 twice a frame, 2 to 5 ms apart, and acts
+// on the second read; a press and its release that both came before the first read went to that read only, and the game never saw it
+static uint64_t read_at(uint64_t t, uint32_t id, uint32_t style) { guest_now = t; NpadState s; fill(&s, id, style); return s.attributes ? s.buttons & 0xffff : 0; }
+static void t_press_window(void) {
+    g_mode = 1; ids((uint32_t[]){0, NPAD_HANDHELD}, 2); dm_pad_players(1); h_hid_SetStyles(0xffffffffu);
+    dm_input_set(0, 0, 0, 0, 0); script_set(0, 0, 0, 0, 0); dm_pad_set(0, 0, 0, 0, 0);
+    uint64_t t = guest_now + 1000000000ull; read_at(t, 0, STYLE_FULLKEY);
+    dm_pad_set(DM_BTN_PLUS, 0, 0, 0, 0); dm_pad_set(0, 0, 0, 0, 0);   // pressed and let go before any read
+    t += 8333333;
+    CHECK(read_at(t, 0, STYLE_FULLKEY) == DM_BTN_PLUS, "press window: the first read after a controller tap sees it (the latch)");
+    CHECK(read_at(t + 2500000, 0, STYLE_FULLKEY) == DM_BTN_PLUS, "press window: a second read 2.5 ms later sees it too");
+    CHECK(read_at(t + 14900000, 0, STYLE_FULLKEY) == DM_BTN_PLUS, "press window: still shown just under 15 ms after the first read");
+    CHECK(read_at(t + 15000000, 0, STYLE_FULLKEY) == 0, "press window: let go 15 ms after the first read");
+    CHECK(read_at(t + 16000000, 0, STYLE_FULLKEY) == 0, "press window: and stays let go");
+    t += 100000000;   // a press held longer than the window ends when it is let go, not later
+    dm_pad_set(DM_BTN_A, 0, 0, 0, 0);
+    CHECK(read_at(t, 0, STYLE_FULLKEY) == DM_BTN_A, "press window: a held press is shown");
+    CHECK(read_at(t + 20000000, 0, STYLE_FULLKEY) == DM_BTN_A, "press window: held 20 ms");
+    dm_pad_set(0, 0, 0, 0, 0);
+    CHECK(read_at(t + 20000001, 0, STYLE_FULLKEY) == 0, "press window: a press held past the window ends at once when let go");
+    t += 100000000;   // two taps a frame apart at 60 Hz stay two presses
+    dm_pad_set(DM_BTN_B, 0, 0, 0, 0); dm_pad_set(0, 0, 0, 0, 0);
+    CHECK(read_at(t, 0, STYLE_FULLKEY) == DM_BTN_B, "press window: tap 1");
+    CHECK(read_at(t + 16666667, 0, STYLE_FULLKEY) == 0, "press window: let go a frame later at 60 Hz");
+    dm_pad_set(DM_BTN_B, 0, 0, 0, 0); dm_pad_set(0, 0, 0, 0, 0);
+    CHECK(read_at(t + 33333333, 0, STYLE_FULLKEY) == DM_BTN_B, "press window: tap 2 is a second press");
+    t += 100000000;   // the keyboard and scripted presses keep their exact timing: read once
+    dm_input_set(DM_BTN_X, 0, 0, 0, 0); dm_input_set(0, 0, 0, 0, 0);
+    CHECK(read_at(t, 0, STYLE_FULLKEY) == DM_BTN_X && read_at(t + 2500000, 0, STYLE_FULLKEY) == 0, "press window: a keyboard tap is read once");
+    script_set(DM_BTN_Y, 0, 0, 0, 0); script_set(0, 0, 0, 0, 0);
+    CHECK(read_at(t + 50000000, 0, STYLE_FULLKEY) == DM_BTN_Y && read_at(t + 52500000, 0, STYLE_FULLKEY) == 0, "press window: a scripted tap is read once");
+    t += 100000000;   // an applet takes the press: the game does not get it afterwards
+    dm_pad_set(DM_BTN_A, 0, 0, 0, 0); dm_pad_set(0, 0, 0, 0, 0);
+    read_at(t, 0, STYLE_FULLKEY); dm_input_hold(1); dm_input_hold(0);
+    CHECK(read_at(t + 2500000, 0, STYLE_FULLKEY) == 0, "press window: an applet in front ends it");
+    t += 100000000;   // the window is per controller: player 2's tap is shown on player 2's npad only
+    ids((uint32_t[]){0, 1, NPAD_HANDHELD}, 3); dm_pad_players(3);
+    dm_pad_set_player(1, DM_BTN_R, 0, 0, 0, 0); dm_pad_set_player(1, 0, 0, 0, 0, 0);
+    CHECK(read_at(t, 1, STYLE_FULLKEY) == DM_BTN_R && read_at(t + 2500000, 1, STYLE_FULLKEY) == DM_BTN_R, "press window: player 2's tap reaches both of player 2's reads");
+    CHECK(read_at(t + 3000000, 0, STYLE_FULLKEY) == 0, "press window: and not player 1");
+    // a Joy-Con's tap (dm_joy_set) the same way
+    h_hid_SetStyles(STYLE_FULLKEY | STYLE_JOYDUAL); dm_pad_players(1); ids((uint32_t[]){0, NPAD_HANDHELD}, 2); dm_joy_attach(0, 3);
+    t += 100000000;
+    dm_joy_set(0, 1, DM_BTN_A, 0, 0); dm_joy_set(0, 1, 0, 0, 0);
+    CHECK(read_at(t, 0, STYLE_JOYDUAL) == DM_BTN_A && read_at(t + 2500000, 0, STYLE_JOYDUAL) == DM_BTN_A && read_at(t + 15000000, 0, STYLE_JOYDUAL) == 0,
+          "press window: a Joy-Con tap reaches both reads, then lets go");
+    dm_joy_attach(0, 0); h_hid_SetStyles(0xffffffffu);
+}
 int main(void) {
     CHECK(setenv("DM_RUMBLE_LOG", "1", 1) == 0, "enable rumble diagnostics");
     setenv("DM_IMU_DELAY", "0", 1);   // the tests of the live history read it at the present; t_live_delay checks the playout delay
@@ -2058,6 +2108,7 @@ int main(void) {
     t_slots();
     t_npads();
     t_script();
+    t_press_window();
     t_vibration();
     t_opmode();
     t_joycons();

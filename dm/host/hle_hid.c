@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <strings.h>
 #include <pthread.h>
+#include <os/lock.h>
 #include <string.h>
 #include <time.h>
 #include <math.h>
@@ -77,11 +78,34 @@ void dm_pad_set_player(int p, uint64_t buttons, int32_t lx, int32_t ly, int32_t 
     uint64_t old = atomic_exchange(&g_pad_btn[p], buttons); atomic_fetch_or(&g_pad_latch[p], buttons & ~old); atomic_fetch_or(&g_peek_latch, buttons & ~old); atomic_store(&g_pad_axes[p], pack(lx, ly, rx, ry));
     if (!p) shake_note();
 }
+// A controller's press is shown to every read for at least 15 ms (one Bluetooth report of a Pro Controller) from the first read that saw it, so a game that reads an npad more than
+// once a frame sees a tap in each read; the latch alone handed a tap that came and went between reads to the first read only (docs/reference/services.md, Short controller taps
+// reach only the first read). A press held longer ends when it is let go. Keyboard and scripted presses keep their exact timing (DM_KEYS replays)
+enum { PRESS_MIN_NS = 15000000 };
+typedef struct { uint64_t seen, ns[64]; } press_window;   // seen: bits a read has shown since they were pressed; ns: when the first such read was
+static press_window g_pad_win[DM_PLAYERS], g_joy_win[DM_PLAYERS][2];
+static os_unfair_lock g_win_lock = OS_UNFAIR_LOCK_INIT;
+static uint64_t press_min(press_window *w, uint64_t held) {   // held: the buttons down now or latched; the buttons this read shows
+    uint64_t now = guest_ns(), out = held;
+    os_unfair_lock_lock(&g_win_lock);
+    for (uint64_t m = held & ~w->seen; m; m &= m - 1) w->ns[__builtin_ctzll(m)] = now;
+    w->seen |= held;
+    for (uint64_t m = w->seen & ~held; m; m &= m - 1) {
+        int i = __builtin_ctzll(m);
+        if (now - w->ns[i] < PRESS_MIN_NS) out |= 1ull << i; else w->seen &= ~(1ull << i);
+    }
+    os_unfair_lock_unlock(&g_win_lock);
+    return out;
+}
+static void press_windows_clear(void) {
+    os_unfair_lock_lock(&g_win_lock); memset(g_pad_win, 0, sizeof g_pad_win); memset(g_joy_win, 0, sizeof g_joy_win); os_unfair_lock_unlock(&g_win_lock);
+}
 static int32_t pick(int32_t a, int32_t b);
 static int32_t ax(uint64_t v, int i);
 void dm_input_hold(int on) {
     if (atomic_exchange(&g_hold, on) == on) return;
     atomic_store(&g_latch, 0); atomic_store(&g_sc_latch, 0); for (int p = 0; p < DM_PLAYERS; p++) atomic_store(&g_pad_latch[p], 0);   // a press made for the applet is not the game's
+    press_windows_clear();
 }
 void dm_input_peek(uint64_t *buttons, int32_t axes[4]) {
     uint64_t b = atomic_load(&g_btn) | atomic_load(&g_sc_btn) | atomic_exchange(&g_peek_latch, 0), k = atomic_load(&g_axes), c = atomic_load(&g_sc_axes);
@@ -659,7 +683,7 @@ static uint64_t stick_dirs(const int32_t a[4]) {
 static void fill_joy(NpadState *s, npad_ref r) {
     uint64_t b = 0; int32_t a[4] = {0}; int left = r.kind != KIND_RIGHT, right = r.kind != KIND_LEFT;
     for (int side = 0; side < 2; side++) if (side == 0 ? left : right) {
-        b |= atomic_load(&g_joy_btn[r.pad][side]) | atomic_exchange(&g_joy_latch[r.pad][side], 0);
+        b |= press_min(&g_joy_win[r.pad][side], atomic_load(&g_joy_btn[r.pad][side]) | atomic_exchange(&g_joy_latch[r.pad][side], 0));
         uint64_t v = atomic_load(&g_joy_axes[r.pad][side]); a[2 * side] = ax(v, 0); a[2 * side + 1] = ax(v, 1);
     }
     stick_circle(a);
@@ -730,7 +754,7 @@ static void fill(NpadState *s, uint32_t id, uint32_t style) {
         uint64_t k = atomic_load(&g_axes); for (int i = 0; i < 4; i++) a[i] = ax(k, i);
     }
     for (int p = 0; p < DM_PLAYERS; p++) if (src >> p & 1) {
-        b |= atomic_load(&g_pad_btn[p]) | atomic_exchange(&g_pad_latch[p], 0);
+        b |= press_min(&g_pad_win[p], atomic_load(&g_pad_btn[p]) | atomic_exchange(&g_pad_latch[p], 0));
         uint64_t v = atomic_load(&g_pad_axes[p]); for (int i = 0; i < 4; i++) a[i] = pick(a[i], ax(v, i));
     }
     if (!pl) {   // the physical sources so far (DM_REC records them, DM_BTN_SHAKE only from player 1's own controller and the keyboard, as shake_note), then the scripted path
