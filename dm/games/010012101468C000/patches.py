@@ -13,7 +13,7 @@
 #   height into a 10-bit field (the compiler knew it was at most 900); their stubs pack all 32 bits.
 # Each side is rounded to a multiple of 4. A scale of 1.0 or less, or none written, keeps the game's own sizes (the stubs then compute exactly what the game's code did).
 # Handheld (1024x576) is not scaled.
-# The game's own resolution drops are off while the host's scale is above 1.0: CGameRenderJob::RenderGamePass draws the 3D at sqrt(CDynamicResolutionControl::GetResolutionScale)
+# The game's own resolution drops are off while the host's scale is above 1.0, unless DM_DYNAMIC_RESOLUTION is on (state +0x40 1: the game's own answer at every scale): CGameRenderJob::RenderGamePass draws the 3D at sqrt(CDynamicResolutionControl::GetResolutionScale)
 # of the target's height. 12 room packs ask for a fixed 0.7 to 0.9 of the pixels (performance hints; none asks for the load-driven mode), and so do power bombs, some visor
 # effects, being frozen and room transitions: at 2.4, 0.7 is 3216x1808 instead of 3840x2160. Its one call then gets 1.0.
 # Up to 3.0 (4800x2700); 2.4 = 3840x2160, 2.16 = 3456x1944, 1.6 = 2560x1440.
@@ -150,17 +150,20 @@ def render_size(ctx):
     emit(B(here(), a + 10 * 4))
     put(a, [B(a, s)], '[local render scale] thermal visor target sizes x the host\'s render scale (32-bit packed height)')
 
-    # the game's resolution drops: 1.0 while the host's scale is above 1.0, else the game's own answer
+    # the game's resolution drops: with DM_DYNAMIC_RESOLUTION on (state +0x40 1) the game's own answer at every scale; off (the default), 1.0 while the host's scale is above 1.0
     dc, dg = dyn_call + o, dyn_get + o
     site(dc, struct.pack('<I', _bl(dc, dg)).hex()); s = here()
     emit(ADRP(17, s, ctx.state))
-    for w in (0xbd401230,     # ldr s16,[x17,#0x10]   the host's render scale
+    for w in (0xb9404230,     # ldr w16,[x17,#0x40]   DM_DYNAMIC_RESOLUTION
+              0x350000b0,     # cbnz w16,+5           on: the game's own
+              0xbd401230,     # ldr s16,[x17,#0x10]   the host's render scale
               0x1e2e1011,     # fmov s17,#1.0
               0x1e312200,     # fcmp s16,s17
               0x5400004c):    # b.gt +2               (none written or NaN: the game's own)
         emit(w)
     emit(B(here(), dg)); emit(0x1e2e1000); emit(0xd65f03c0)   # b GetResolutionScale | fmov s0,#1.0; ret
-    put(dc, [BL(dc, s)], '[local render scale] the 3D at the full target size while scaled (no dynamic resolution)')
+    put(dc, [BL(dc, s)], '[local render scale] the 3D at the full target size while scaled, unless DM_DYNAMIC_RESOLUTION is on (the game\'s own resolution drops)')
+    ctx.capabilities.add('DYNAMIC_RESOLUTION')
 
     ctx.render_scale = 3   # the largest scale the stubs take (4800x2700)
 
