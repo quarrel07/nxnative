@@ -106,7 +106,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 | [Mario Tennis Aces](#mario-tennis-aces) | 0 | 0 | 0 | 1 | 0 | `game` → `engine` | `structural` |
 | [METAL GEAR SOLID: Peace Walker - Master Collection Version (Game)](#metal-gear-solid-peace-walker---master-collection-version-game) | 0 | 0 | 3 | 1 | 0 | `game` ×2 | `structural` |
 | [METAL GEAR SOLID: Peace Walker - Master Collection Version (Japan, Game)](#metal-gear-solid-peace-walker---master-collection-version-japan-game) | 0 | 0 | 3 | 1 | 0 | `game` ×2 | `structural` |
-| [Metroid Dread](#metroid-dread) | 0 | 0 | 106 | 0 | 0 | `build` ×4 | `fixed` |
+| [Metroid Dread](#metroid-dread) | 0 | 0 | 105 | 0 | 0 | `build` ×3 | `fixed` |
 | [Metroid Prime 4: Beyond – Nintendo Switch 2 Edition](#metroid-prime-4-beyond--nintendo-switch-2-edition) | 2 | 0 | 13 | 0 | 0 | `build` → `game`, `build` | `fixed` |
 | [Metroid Prime Remastered](#metroid-prime-remastered) | 0 | 0 | 25 | 0 | 0 | `game` ×2 | `structural` |
 | [Minecraft Dungeons II](#minecraft-dungeons-ii) | 0 | 0 | 2 | 0 | 0 | `game` ×2 | `structural` |
@@ -606,11 +606,10 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 
 - **`build`**, rendering, at goal, judgement: render size by the host render scale. The renderer's 90 screen-size calls, the render-target pool and the map's own targets of this build; a local experiment, kept to the build it was checked on
 - **`build`**, frame rate, at goal, judgement: game-time record and launcher frame rates (DM_FPS_TARGET, DM_VARIABLE_STEP). The main loop's join of its two frame steps (main+0xdf8) in this build; the game already steps by its own measured frame time
-- **`build`**, rendering, at goal, judgement: dynamic resolution switch (DM_DYNAMIC_RESOLUTION). The controller's enable byte read at main+0xdde7dc in this build
 - **`build`**, frame rate, at goal, judgement: per-frame countdowns by the measured interval. Two calls of the clock's nominal frame time (main+0xb2efac, +0xb348e8) in this build
 
 - **2.1.0 `main`** `646761f6…` ([patches.py:18](../../dm/games/010093801237C000/patches.py#L18))
-  <details><summary>106 frame-step sites</summary>
+  <details><summary>105 frame-step sites</summary>
 
   - frame step `+0xdf8`: [local] game-time record: the game's own frame step added to state +0x18 while the host steps it
   - frame step `+0x768d0`: [local render scale] renderer's screen width -> the game's width x the host's render scale
@@ -717,12 +716,11 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
   - frame step `+0x219794`: [local render scale] renderer's screen height -> the game's height x the host's render scale
   - frame step `+0xb2efac`: [local] per-frame countdown: the frame's measured interval with measured intervals, else the game's 1/60 s
   - frame step `+0xb348e8`: [local] per-frame countdown: the frame's measured interval with measured intervals, else the game's 1/60 s
-  - frame step `+0xdde7dc`: [local] the game's dynamic resolution controller runs only with DM_DYNAMIC_RESOLUTION=1, else as disabled (full scale)
 
   </details>
 
   - render scale stub (the launcher offers DM_RENDER_SCALE)
-  - launcher capabilities: DYNAMIC_RESOLUTION, FRAME_STEP_VARIABLE
+  - launcher capabilities: FRAME_STEP_VARIABLE
 
 ### Metroid Prime 4: Beyond – Nintendo Switch 2 Edition
 

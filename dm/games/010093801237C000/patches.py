@@ -202,26 +202,6 @@ def game_clock(ctx):
     ctx.capabilities.add('FRAME_STEP_VARIABLE')
 
 
-# The game's own dynamic resolution (DM_DYNAMIC_RESOLUTION). Its controller (main+0xdde7a0, once a frame, object at main+0x1d47378) lowers the 3D's scale (main+0x1a1e760,
-# set through main+0x21a0c4, which holds it to 0.15 .. 1) toward 0.8 of the console mode's (1.0 docked, 0.8 handheld) while the GPU's frame time is over 16.3 ms, and back
-# above 13.7 ms, when its enable byte (+0x5a) is set. Off (state +0x40 0, the default): the controller runs as the game runs it disabled, which puts the scale back to the
-# mode's full value and holds it there. On: the game's own.
-dyn_flag = 0xdde7dc   # ldrb w8,[x19,#0x5a]
-
-
-def dynamic_resolution(ctx):
-    here, emit = ctx.here, ctx.emit
-    ctx.site(dyn_flag, _le('39416a68'))
-    s = here(); emit(0x39416a68)                       # the game's ldrb w8,[x19,#0x5a]
-    emit(ADRP(16, here(), ctx.state))
-    emit(0xb9404211)                                   # ldr w17,[x16,#0x40]  1: the game's dynamic resolution runs
-    emit(0x35000051)                                   # cbnz w17,+8
-    emit(0x2a1f03e8)                                   # mov w8,wzr           held: the controller's disabled path
-    emit(B(here(), dyn_flag + 4))
-    ctx.put(dyn_flag, [B(dyn_flag, s)], '[local] the game\'s dynamic resolution controller runs only with DM_DYNAMIC_RESOLUTION=1, else as disabled (full scale)')
-    ctx.capabilities.add('DYNAMIC_RESOLUTION')
-
-
 # Two per-frame countdowns (main+0xb2ef8c, main+0xb348c8: a timer at +0x2d8 / +0x284 that fires an event at 0) subtract the clock's nominal frame time (main+0x80e30, 1 / its
 # 60 fps target) once a call, not the frame's time: at 120 they would run out twice as fast. With measured intervals (state +0x300 nonzero) they take the frame's own interval from
 # the clock (+0x20, microseconds; at most 0.1 s, the clock's own limit); otherwise the game's 1/60 s.
@@ -252,7 +232,6 @@ def frame_time(ctx):
 def frame_step(ctx):
     render_size(ctx)
     game_clock(ctx)
-    dynamic_resolution(ctx)
     frame_time(ctx)
 
 
@@ -266,8 +245,6 @@ BINDING = [
 BINDING += [
     {'what': 'game-time record and launcher frame rates (DM_FPS_TARGET, DM_VARIABLE_STEP)', 'now': 'build', 'goal': 'build', 'purpose': 'frame rate',
      'why': "the main loop's join of its two frame steps (main+0xdf8) in this build; the game already steps by its own measured frame time"},
-    {'what': 'dynamic resolution switch (DM_DYNAMIC_RESOLUTION)', 'now': 'build', 'goal': 'build', 'purpose': 'rendering',
-     'why': "the controller's enable byte read at main+0xdde7dc in this build"},
     {'what': 'per-frame countdowns by the measured interval', 'now': 'build', 'goal': 'build', 'purpose': 'frame rate',
      'why': "two calls of the clock's nominal frame time (main+0xb2efac, +0xb348e8) in this build"},
 ]
