@@ -2433,6 +2433,10 @@ void front_run(void (*guest)(void)) {
         if (role_status > 0) LOG("front end: applied the default application task role for windowless play");
         else if (role_status < 0) LOG("front end: could not apply the default application task role (Mach error %d)", kr);
         else LOG("front end: kept the existing task role (DM_WINDOWLESS_ROLE=0)");
+        // No window: the screen rate is the main display's, the screen a window would open on, so a game's 120 Hz request is answered as in play (Metroid Prime 4's 120 fps mode)
+        int hz = (int)NSScreen.mainScreen.maximumFramesPerSecond;
+        if (hz <= 0) { CGDisplayModeRef m = CGDisplayCopyDisplayMode(CGMainDisplayID()); if (m) { hz = (int)round(CGDisplayModeGetRefreshRate(m)); CGDisplayModeRelease(m); } }
+        if (hz > 0) { g_screen_fps = g_screen_native_fps = hz; LOG("front end: no window; the main display runs at %d Hz", hz); }
         guest();
         return;
     }
