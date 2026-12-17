@@ -32,7 +32,8 @@
                  "properties": {"docked": {"$ref": "#/$defs/size"}, "handheld": {"$ref": "#/$defs/size"}}},
         "level": {"description": "basic: a setting a front end shows first. Without it, the front end decides.", "const": "basic"},
         "needs": {"description": "Parts joined by &, each <VAR>=<value>[|<value>...] (the row that sets <VAR> has one of those values) or <VAR>><number> (that range row is above the number): a sub-setting, drawn only while every part holds. A part naming a variable this list does not have holds.", "type": "string", "pattern": "^DM_[A-Z0-9_]+(=[^;=|&]+(\\|[^;=|&]+)*|>-?[0-9.]+)(&DM_[A-Z0-9_]+(=[^;=|&]+(\\|[^;=|&]+)*|>-?[0-9.]+))*$"},
-        "option_needs": {"description": "choice: {\"<value>\": \"<needs>\"}, a choice offered only while that needs holds (as needs). A front end moves a choice that stops being offered to the nearest one listed before it that is offered.", "type": "object"}
+        "limits": {"description": "[[<needs>, <note>], ...]: the row is drawn but shown off (grayed, not changeable) with that note while one of these needs (read as needs) fails.", "type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2}},
+        "option_limits": {"description": "choice: {\"<value>\": [<needs>, <note>]}: that choice is listed but grayed and cannot be picked, with the note shown, while its needs fails. A front end moves a current choice that becomes unavailable to the nearest one listed before it that is available.", "type": "object"}
       },
       "allOf": [
         {"if": {"properties": {"kind": {"const": "choice"}}}, "then": {"required": ["options"]}},

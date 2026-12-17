@@ -82,21 +82,26 @@ final class LauncherAndStoresTests: XCTestCase {
         XCTAssertFalse(variable.isVisible(given: ["DM_FPS_TARGET": "0"]))
     }
 
-    func testOptionNeedsAndCombinedNeeds() throws {
-        let fps = try JSONDecoder().decode(LauncherSetting.self, from: Data(#"{"env": "DM_FPS_TARGET", "kind": "choice", "section": "Game", "label": "Frame rate", "note": "", "default": "0", "options": [["0", "Game's own"], ["30", "30 fps"], ["60", "60 fps"], ["120", "120 fps"]], "option_needs": {"120": "DM_VARIABLE_STEP=1"}}"#.utf8))
-        let variable = try JSONDecoder().decode(LauncherSetting.self, from: Data(#"{"env": "DM_VARIABLE_STEP", "kind": "toggle", "section": "Game", "label": "Variable frame rate", "note": "", "default": "0", "needs": "DM_FPS_TARGET=60|120", "on": "1", "off": "0"}"#.utf8))
+    func testLimitsGrayRowsAndChoicesWithTheirNotes() throws {
+        let fps = try JSONDecoder().decode(LauncherSetting.self, from: Data(#"{"env": "DM_FPS_TARGET", "kind": "choice", "section": "Game", "label": "Frame rate", "note": "", "default": "0", "options": [["0", "Game's own"], ["30", "30 fps"], ["60", "60 fps"], ["120", "120 fps"]], "option_limits": {"120": ["DM_VARIABLE_STEP=1", "120 fps needs Variable frame rate on."]}}"#.utf8))
+        let variable = try JSONDecoder().decode(LauncherSetting.self, from: Data(#"{"env": "DM_VARIABLE_STEP", "kind": "toggle", "section": "Game", "label": "Variable frame rate", "note": "", "default": "0", "level": "basic", "limits": [["DM_FPS_TARGET=60|120", "Works at 60 or 120 fps."]], "on": "1", "off": "0"}"#.utf8))
+        XCTAssertEqual(fps.choiceOptions.map(\.value), ["0", "30", "60", "120"])   // 120 stays listed
         XCTAssertEqual(fps.availableOptions(given: ["DM_VARIABLE_STEP": "0"]).map(\.value), ["0", "30", "60"])
-        XCTAssertEqual(fps.availableOptions(given: ["DM_VARIABLE_STEP": "1"]).map(\.value), ["0", "30", "60", "120"])
+        XCTAssertEqual(fps.unavailableNotes(given: ["DM_VARIABLE_STEP": "0"]), ["120 fps needs Variable frame rate on."])
+        XCTAssertEqual(fps.unavailableNotes(given: ["DM_VARIABLE_STEP": "1"]), [])
         // Variable frame rate turned off at 120: the row moves to 60, what the host runs
         XCTAssertEqual([fps, variable].dependencyChanges(given: ["DM_FPS_TARGET": "120", "DM_VARIABLE_STEP": "0"]), ["DM_FPS_TARGET": "60"])
         XCTAssertEqual([fps, variable].dependencyChanges(given: ["DM_FPS_TARGET": "120", "DM_VARIABLE_STEP": "1"]), [:])
         XCTAssertEqual([fps, variable].dependencyChanges(given: ["DM_FPS_TARGET": "120", "DM_VARIABLE_STEP": "0"], fixed: ["DM_FPS_TARGET"]), [:])
+        // a limited row stays visible, shown off with its note
+        XCTAssertTrue(variable.isVisible(given: ["DM_FPS_TARGET": "30"]))
+        XCTAssertEqual(variable.limitNote(given: ["DM_FPS_TARGET": "30"]), "Works at 60 or 120 fps.")
+        XCTAssertNil(variable.limitNote(given: ["DM_FPS_TARGET": "60"]))
 
-        let dyn = try JSONDecoder().decode(LauncherSetting.self, from: Data(#"{"env": "DM_DYNAMIC_RESOLUTION", "kind": "toggle", "section": "Game", "label": "Dynamic resolution", "note": "", "default": "0", "needs": "DM_OPMODE=1&DM_RENDER_SCALE>1", "on": "1", "off": "0"}"#.utf8))
-        XCTAssertTrue(dyn.isVisible(given: ["DM_OPMODE": "1", "DM_RENDER_SCALE": "1.05"]))
-        XCTAssertFalse(dyn.isVisible(given: ["DM_OPMODE": "1", "DM_RENDER_SCALE": "1.00"]))
-        XCTAssertFalse(dyn.isVisible(given: ["DM_OPMODE": "0", "DM_RENDER_SCALE": "2.40"]))
-        XCTAssertTrue(dyn.isVisible(given: ["DM_OPMODE": "1"]))   // a row the list lacks holds
+        let dyn = try JSONDecoder().decode(LauncherSetting.self, from: Data(#"{"env": "DM_DYNAMIC_RESOLUTION", "kind": "toggle", "section": "Game", "label": "Dynamic resolution", "note": "", "default": "0", "limits": [["DM_OPMODE=1", "No effect in Handheld mode."], ["DM_RENDER_SCALE>1", "Changes nothing at 100% render scale or below."]], "on": "1", "off": "0"}"#.utf8))
+        XCTAssertNil(dyn.limitNote(given: ["DM_OPMODE": "1", "DM_RENDER_SCALE": "1.05"]))
+        XCTAssertEqual(dyn.limitNote(given: ["DM_OPMODE": "1", "DM_RENDER_SCALE": "1.00"]), "Changes nothing at 100% render scale or below.")
+        XCTAssertEqual(dyn.limitNote(given: ["DM_OPMODE": "0", "DM_RENDER_SCALE": "2.40"]), "No effect in Handheld mode.")
     }
 
     func testPreferencesStoreRoundTripAndDefaultRemoval() {

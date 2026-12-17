@@ -108,15 +108,17 @@ private func gameMenuRow(_ m: LauncherModel, _ s: Setting) -> UIMenuElement {
     let now = m.values[s.env] ?? s.def, fixed = m.fixed.contains(s.env)
     let attributes: UIMenuElement.Attributes = fixed ? .disabled : []
     func pick(_ v: String) { m.choose(s, v); _ = dm_setting_live(s.env, v) }
+    let limit = limitNote(s, m.values)   // limits: the row does nothing with the other settings, so it is shown off with why
     if s.kind == "toggle" {
-        let a = UIAction(title: s.label, attributes: attributes, state: now == s.onValue ? .on : .off) { _ in pick(now == s.onValue ? s.offValue : s.onValue) }
-        if fixed { a.subtitle = GameMenuText.fixedSetting.text }
+        let a = UIAction(title: s.label, attributes: limit != nil ? .disabled : attributes, state: now == s.onValue ? .on : .off) { _ in pick(now == s.onValue ? s.offValue : s.onValue) }
+        if fixed { a.subtitle = GameMenuText.fixedSetting.text } else if let limit { a.subtitle = limit }
         return a
     }
-    let options = offeredOptions(s, current: now, values: m.values)
+    let options = offeredOptions(s, current: now)
     let current = options.first { $0[0] == now }?[1] ?? now
-    let actions = options.map { o in UIAction(title: o[1], attributes: attributes, state: o[0] == now ? .on : .off) { _ in pick(o[0]) } }
-    return UIMenu(title: s.label, subtitle: fixed ? "\(current) · \(GameMenuText.fixedSetting.text)" : nil, options: .singleSelection, children: actions)
+    let off = fixed || limit != nil, grayed = grayedOptions(s, m.values), why = ([limit].compactMap { $0 } + grayedNotes(s, m.values)).joined(separator: " ")   // option_limits: listed, not pickable
+    let actions = options.map { o in UIAction(title: o[1], attributes: off || (grayed.contains(o[0]) && o[0] != now) ? .disabled : [], state: o[0] == now ? .on : .off) { _ in pick(o[0]) } }
+    return UIMenu(title: s.label, subtitle: fixed ? "\(current) · \(GameMenuText.fixedSetting.text)" : why.isEmpty ? nil : why, options: .singleSelection, children: actions)
 }
 
 private func gameMenuRange(_ m: LauncherModel, _ s: Setting) -> UIMenuElement? {

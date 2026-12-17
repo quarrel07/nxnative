@@ -243,6 +243,9 @@ struct SettingLine: View, Equatable {
     let options: [[String]]   // filtered through offeredOptions (iOS 60 Hz / Low Power Mode)
     let fixedBy: String?      // "Set at launch", "Set by an env file", or nil
     let handheld: Bool        // the chosen console mode, for the render scale's size in pixels
+    let limit: String?        // limits: why the row does nothing with the other settings (shown off, with this line)
+    let grayed: Set<String>   // option_limits: choices listed but not pickable now
+    let grayedWhy: [String]   // and why, a line each under the row
     let set: (String) -> Void
     @State private var held: Bool?   // kept from slider drag start until end so dragging across the default does not flash Reset
 
@@ -250,13 +253,17 @@ struct SettingLine: View, Equatable {
         self.s = s
         let v = m.values[s.env] ?? s.def
         value = v
-        options = offeredOptions(s, current: v, values: m.values)
+        options = offeredOptions(s, current: v)
         fixedBy = m.fixed.contains(s.env) ? (m.fromLaunch.contains(s.env) ? "Set at launch" : "Set by an env file") : nil
         handheld = s.base != nil && m.handheld
+        limit = limitNote(s, m.values)
+        grayed = grayedOptions(s, m.values).subtracting([v])
+        grayedWhy = grayedNotes(s, m.values)
         set = { [weak m] in m?.values[s.env] = $0 }
     }
     static func == (a: SettingLine, b: SettingLine) -> Bool {
         a.s.env == b.s.env && a.value == b.value && a.options == b.options && a.fixedBy == b.fixedBy && a.handheld == b.handheld
+            && a.limit == b.limit && a.grayed == b.grayed && a.grayedWhy == b.grayedWhy
     }
 
     private var differs: Bool { fixedBy == nil && !s.isDefault(value) }
@@ -287,7 +294,7 @@ struct SettingLine: View, Equatable {
         HStack(spacing: 12) {
             RowLabel(icon: Symbols.rows[s.env] ?? "gearshape", changed: changed, changedHelp: "Changed. Tested default: \(defaultLabel)") {
                 HStack(spacing: 6) {
-                    Text(s.label).opacity(fixedBy == nil ? 1 : 0.5)
+                    Text(s.label).opacity(fixedBy == nil && limit == nil ? 1 : 0.5)
                     if !s.note.isEmpty { InfoButton(title: s.label, text: s.note) }
                     if changed, resets {
                         Button("Reset") { set(s.def) }
@@ -303,9 +310,10 @@ struct SettingLine: View, Equatable {
                     }
                 }
                 if let fixedBy { Text(fixedBy).font(.footnote).foregroundStyle(.secondary) }
+                ForEach([limit].compactMap { $0 } + grayedWhy, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 8)
-            control.disabled(fixedBy != nil)
+            control.disabled(fixedBy != nil || limit != nil)
         }
         .animation(.easeOut(duration: 0.15), value: changed)
     }
@@ -316,13 +324,13 @@ struct SettingLine: View, Equatable {
             if fixedBy != nil, !options.contains(where: { $0[0] == value }) {
                 Text(value).foregroundStyle(.secondary).lineLimit(1)
             } else if segmented {
-                SlidingChoice(title: s.label, options: options, value: value, set: set)
+                SlidingChoice(title: s.label, options: options, value: value, set: set, disabled: grayed)
             } else {
                 #if os(macOS)
-                MenuChoice(title: s.label, options: options, value: value, set: set)
+                MenuChoice(title: s.label, options: options, value: value, set: set, disabled: grayed)
                 #else
                 Picker(s.label, selection: Binding(get: { value }, set: set)) {
-                    ForEach(options, id: \.[0]) { Text($0[1]).tag($0[0]) }
+                    ForEach(options, id: \.[0]) { Text($0[1]).tag($0[0]).disabled(grayed.contains($0[0])) }
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
@@ -501,6 +509,7 @@ struct MenuChoice: View {
     let options: [[String]]   // [value, label]
     let value: String
     let set: (String) -> Void
+    var disabled: Set<String> = []   // listed but grayed (option_limits)
     @State private var button = Weak()
     @State private var over = false
     @Environment(\.isEnabled) private var enabled
@@ -508,7 +517,7 @@ struct MenuChoice: View {
     var body: some View {
         let lit = over && enabled
         HStack(spacing: 6) {
-            PopUp(title: title, options: options, value: value, set: set, button: button)
+            PopUp(title: title, options: options, value: value, set: set, disabled: disabled, button: button)
             Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold))
                 .foregroundStyle(.secondary)
                 .frame(width: 20, height: 20)
@@ -537,12 +546,14 @@ struct MenuChoice: View {
         let options: [[String]]
         let value: String
         let set: (String) -> Void
+        let disabled: Set<String>
         let button: Weak
 
         func makeCoordinator() -> Coordinator { Coordinator() }
         func makeNSView(context: Context) -> NSPopUpButton {
             let b = NSPopUpButton(frame: .zero, pullsDown: false)
             b.isBordered = false
+            b.autoenablesItems = false   // items are enabled by option_limits, not by their actions
             (b.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
             b.target = context.coordinator
             b.action = #selector(Coordinator.chose(_:))
@@ -560,6 +571,7 @@ struct MenuChoice: View {
                     b.menu?.addItem(item)
                 }
             }
+            for item in b.itemArray { item.isEnabled = !disabled.contains(item.representedObject as? String ?? "") }
             if let i = options.firstIndex(where: { $0[0] == value }), b.indexOfSelectedItem != i { b.selectItem(at: i) }
             b.isEnabled = context.environment.isEnabled
         }
@@ -607,6 +619,7 @@ struct SlidingChoice: View {
     let options: [[String]]   // [value, label]
     let value: String
     let set: (String) -> Void
+    var disabled: Set<String> = []   // listed but grayed (option_limits): drawn faint and not taken
     @State private var held: Int?
     @Environment(\.isEnabled) private var enabled
     #if os(macOS)
@@ -656,7 +669,7 @@ struct SlidingChoice: View {
                 held = min(max(Int(drag.location.x / cell), 0), count - 1)
             }
             .onEnded { _ in
-                if let held, options.indices.contains(held), held != chosen { set(options[held][0]) }
+                if let held, options.indices.contains(held), held != chosen, !disabled.contains(options[held][0]) { set(options[held][0]) }
                 held = nil
             })
         #if os(macOS)
@@ -664,7 +677,7 @@ struct SlidingChoice: View {
         .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 8))
         .onMoveCommand { direction in
             let next = chosen + (direction == .right ? 1 : direction == .left ? -1 : 0)
-            if next != chosen, options.indices.contains(next) { set(options[next][0]) }
+            if next != chosen, options.indices.contains(next), !disabled.contains(options[next][0]) { set(options[next][0]) }
         }
         #endif
         .accessibilityElement(children: .ignore)
@@ -672,13 +685,13 @@ struct SlidingChoice: View {
         .accessibilityValue(options.indices.contains(chosen) ? options[chosen][1] : "")
         .accessibilityAdjustableAction { direction in
             let next = chosen + (direction == .increment ? 1 : -1)
-            if options.indices.contains(next) { set(options[next][0]) }
+            if options.indices.contains(next), !disabled.contains(options[next][0]) { set(options[next][0]) }
         }
     }
 
     private func labels(_ cell: CGFloat) -> some View {
         HStack(spacing: 0) {
-            ForEach(options, id: \.[0]) { Text($0[1]).font(.callout).lineLimit(1).frame(width: cell) }
+            ForEach(options, id: \.[0]) { Text($0[1]).font(.callout).lineLimit(1).frame(width: cell).opacity(disabled.contains($0[0]) ? 0.35 : 1) }
         }
     }
 }

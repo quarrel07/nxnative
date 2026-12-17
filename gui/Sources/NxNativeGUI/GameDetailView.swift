@@ -515,12 +515,15 @@ struct GameDetailView: View {
         let isFixed = envOverrides[setting.env] != nil
         let currentValue = settingValues[setting.env] ?? setting.defaultValue
         let isHandheld = (settingValues["DM_OPMODE"] ?? "1") == "0"
+        let limit = setting.limitNote(given: settingValues)   // shown off: the row would do nothing with these settings
+        let optionNotes = setting.unavailableNotes(given: settingValues)   // choices listed but grayed
 
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(setting.label)
                         .font(.body.weight(.medium))
+                        .opacity(limit == nil ? 1 : 0.5)
                     if isFixed {
                         Text("Set in env.txt")
                             .font(.caption2)
@@ -541,6 +544,12 @@ struct GameDetailView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                ForEach([limit].compactMap { $0 } + optionNotes, id: \.self) { why in
+                    Label(why, systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Spacer(minLength: 16)
@@ -551,13 +560,14 @@ struct GameDetailView: View {
                     get: { currentValue },
                     set: { newVal in choose(setting, newVal) }
                 )) {
-                    ForEach(setting.choiceOptions.filter { opt in opt.value == currentValue || setting.availableOptions(given: settingValues).contains { $0.value == opt.value } }, id: \.value) { opt in
+                    ForEach(setting.choiceOptions, id: \.value) { opt in
                         Text(opt.label).tag(opt.value)
+                            .disabled(opt.value != currentValue && !setting.isAvailable(opt.value, given: settingValues))   // grayed: its note is under the row
                     }
                 }
                 .labelsHidden()
                 .frame(maxWidth: 230, alignment: .trailing)
-                .disabled(isFixed)
+                .disabled(isFixed || limit != nil)
 
             case "toggle":
                 Toggle("", isOn: Binding(
@@ -568,7 +578,7 @@ struct GameDetailView: View {
                 ))
                 .labelsHidden()
                 .toggleStyle(.switch)
-                .disabled(isFixed)
+                .disabled(isFixed || limit != nil)
 
             case "range":
                 if let spec = setting.rangeSpec, let numeric = setting.validRangeValue(currentValue) {
@@ -590,7 +600,7 @@ struct GameDetailView: View {
                             step: spec.step
                         )
                         .frame(width: 160)
-                        .disabled(isFixed)
+                        .disabled(isFixed || limit != nil)
                     }
                 } else {
                     Text(currentValue)
@@ -1026,9 +1036,10 @@ struct GameDetailView: View {
         }
     }
 
-    /// Saves a choice, then moves any choice it made unavailable (option_needs: 120 fps when Variable frame rate turns off on a build without a 120 Hz step) to the
+    /// Saves a choice, then moves any choice it made unavailable (option_limits: 120 fps when Variable frame rate turns off on a build without a 120 Hz step) to the
     /// one the game would run instead, so the screen always shows what the game does.
     private func choose(_ setting: LauncherSetting, _ value: String) {
+        guard setting.isAvailable(value, given: settingValues) else { return }   // a grayed choice is not taken, even if the menu let it through
         settingValues[setting.env] = value
         game.preferences.saveSetting(setting, value: value)
         settleDependencies()

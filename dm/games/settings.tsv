@@ -18,12 +18,14 @@
 #   meta      optional, key=value pairs separated by ; (settings.py META lists the keys; docs/frontends.md, The settings list, describes them):
 #             level=basic  a setting a front end shows first;  needs=<VAR>=<value>[|<value>...]  a sub-setting, drawn only while the row that sets <VAR> has one of those values;
 #             needs=<VAR>><number>  while that range row is above the number; parts joined by & must all hold, and a part ending in @<cond> (a shown condition) is kept only for games where it holds;
-#             option_needs=<value>:<needs part>[@<cond>]  that one choice is offered only while the part holds (front ends move a choice that stops being offered to the one listed before it)
-DM_FPS_TARGET	choice	0=Game's own?DM_GAME_FPS_TARGET==0,30=30 fps?!fixups:FRAME_STEP_NO_30,40=40 fps?fixups:FRAME_STEP_120,60=60 fps,120=120 fps?DM_GAME_FPS_MAX==120	DM_GAME_FPS_TARGET	DM_GAME_FPS_TARGET!=0|fixups:FRAME_STEP_VARIABLE	Game	Frame rate		level=basic;option_needs=120:DM_VARIABLE_STEP=1@!fixups:FRAME_STEP_120
-DM_VARIABLE_STEP	toggle	-	0	fixups:FRAME_STEP_VARIABLE	Game	Variable frame rate	Advances the game by the time each frame took, so the frame rate can sit anywhere below the cap at the right game speed.	needs=DM_FPS_TARGET=60|120
+#             limits=<needs part>[@<cond>]#<note>[&...]  the row stays drawn but is shown off, with the note, while a part fails (it would do nothing then; our rows use this, not needs);
+#             option_limits=<value>:<needs part>[@<cond>]#<note>[,...]  that choice stays listed but cannot be picked while its part fails, the note shown;
+#             front ends move a current choice that becomes unavailable to the nearest one listed before it that is available
+DM_FPS_TARGET	choice	0=Game's own?DM_GAME_FPS_TARGET==0,30=30 fps,40=40 fps?fixups:FRAME_STEP_120,60=60 fps,120=120 fps?DM_GAME_FPS_MAX==120	DM_GAME_FPS_TARGET	DM_GAME_FPS_TARGET!=0|fixups:FRAME_STEP_VARIABLE	Game	Frame rate		level=basic;option_limits=120:DM_VARIABLE_STEP=1@!fixups:FRAME_STEP_120#120 fps needs Variable frame rate on.
+DM_VARIABLE_STEP	toggle	-	0	fixups:FRAME_STEP_VARIABLE	Game	Variable frame rate	Advances the game by the time each frame took, so the frame rate can sit anywhere below the cap at the right game speed.	level=basic;limits=DM_FPS_TARGET=60|120#Works at 60 or 120 fps.
 DM_FRAMEGEN	toggle	-	0	gfxapi:nvn	Game	Frame generation	Shows 60 frames a second while the game draws 30 by synthesizing a frame between each two presents. Less work and heat than 60 fps, with more input delay than real 60; fast motion can smear.	needs=DM_FPS_TARGET=30
-DM_DYNAMIC_RESOLUTION	toggle	-	0	fixups:DYNAMIC_RESOLUTION	Game	Dynamic resolution	Lets the game lower its resolution under load. Turn off to keep full resolution for the selected console mode.	needs=DM_OPMODE=1@fixups:RESOLUTION_DOCKED&DM_RENDER_SCALE>1@fixups:DYNAMIC_RESOLUTION_ABOVE_ONE
-DM_RENDER_SCALE	range	0.5:1.0:0.05	1.0	fixups:RENDER_SCALE	Game	Render scale		level=basic;needs=DM_OPMODE=1@fixups:RESOLUTION_DOCKED
+DM_DYNAMIC_RESOLUTION	toggle	-	0	fixups:DYNAMIC_RESOLUTION	Game	Dynamic resolution	Lets the game lower its resolution under load. Turn off to keep full resolution for the selected console mode.	limits=DM_OPMODE=1@fixups:RESOLUTION_DOCKED#No effect in Handheld mode.&DM_RENDER_SCALE>1@fixups:DYNAMIC_RESOLUTION_ABOVE_ONE#Changes nothing at 100% render scale or below.
+DM_RENDER_SCALE	range	0.5:1.0:0.05	1.0	fixups:RENDER_SCALE	Game	Render scale		level=basic;limits=DM_OPMODE=1@fixups:RESOLUTION_DOCKED#No effect in Handheld mode.
 DM_OPMODE	choice	1=Docked,0=Handheld	DM_GAME_OPMODE	always	Game	Console mode		level=basic
 DM_DISPLAY_RES	choice	auto=Automatic,720=720p,1080=1080p,1440=1440p,2160=4K	auto	vi-res	Game	TV resolution	Higher renders more pixels: slower and warmer.	needs=DM_OPMODE=1
 DM_PRESENT_UPSCALE	choice	off=Standard,metalfx=MetalFX	off	always	Game	Upscaling	Uses more GPU time and can increase heat.

@@ -77,7 +77,7 @@ class FrameRateOption(unittest.TestCase):
                     if not has: continue
                     self.assertEqual(rows['DM_FPS_TARGET']['default'], '0', platform)
                     self.assertEqual(rows['DM_FPS_TARGET']['options'], [['0', "Game's own"], ['30', '30 fps'], ['60', '60 fps'], ['120', '120 fps']], platform)
-                    self.assertEqual(rows['DM_VARIABLE_STEP']['needs'], 'DM_FPS_TARGET=60|120', platform)
+                    self.assertEqual(rows['DM_VARIABLE_STEP']['limits'], [['DM_FPS_TARGET=60|120', 'Works at 60 or 120 fps.']], platform)
 
 class ChoicesThatWork(unittest.TestCase):
     """No choice that does nothing or runs something else: the stubs' capabilities (patches.py) take away the choices they do not follow"""
@@ -90,33 +90,39 @@ class ChoicesThatWork(unittest.TestCase):
     def test_120_needs_variable_frame_rate_without_a_120_hz_step(self):
         """loader.c dm_fps_state_apply: 120 without measured intervals takes FRAME_STEP_120, else it runs 60"""
         totk = self.rows('0400F2C0115B6001', {'FPS_STATE_OFF': '0x3c34000', 'FRAME_STEP_VARIABLE': 1})['DM_FPS_TARGET']
-        self.assertEqual(totk['option_needs'], {'120': 'DM_VARIABLE_STEP=1'})
+        self.assertEqual(totk['option_limits'], {'120': ['DM_VARIABLE_STEP=1', '120 fps needs Variable frame rate on.']})
+        self.assertIn(['120', '120 fps'], totk['options'])   # listed, grayed while Variable frame rate is off
+        self.assertEqual(totk['note'], '')   # the note column stays the row's own
         oot = self.rows('0400486024DEC000', {'FRAME_STEP_120': 1, 'FRAME_STEP_VARIABLE': 1})['DM_FPS_TARGET']
-        self.assertNotIn('option_needs', oot)   # ticks of 1/120 s: 120 holds without measured intervals
+        self.assertNotIn('option_limits', oot)   # ticks of 1/120 s: 120 holds without measured intervals
         nier = self.rows('010056B015FE8000', {})['DM_FPS_TARGET']
-        self.assertNotIn('option_needs', nier)   # no 120 offered, so nothing to say about it
+        self.assertNotIn('option_limits', nier)   # no 120 offered, so nothing to say about it
 
-    def test_no_30_where_the_game_clock_slows_at_30(self):
-        rows = self.rows('010012101468C000', {'FRAME_STEP_VARIABLE': 1, 'FRAME_STEP_NO_30': 1})
-        self.assertEqual([o[0] for o in rows['DM_FPS_TARGET']['options']], ['0', '60', '120'])
-        rows = self.rows('010012101468C000', {'FRAME_STEP_VARIABLE': 1})
-        self.assertEqual([o[0] for o in rows['DM_FPS_TARGET']['options']], ['0', '30', '60', '120'])
+    def test_variable_frame_rate_is_basic_and_shown_off_outside_60_and_120(self):
+        rows = self.rows('0400F2C0115B6001', {'FPS_STATE_OFF': '0x3c34000', 'FRAME_STEP_VARIABLE': 1})
+        v = rows['DM_VARIABLE_STEP']
+        self.assertEqual((v.get('level'), 'needs' in v, v['limits']), ('basic', False, [['DM_FPS_TARGET=60|120', 'Works at 60 or 120 fps.']]))
+        self.assertEqual(list(rows).index('DM_VARIABLE_STEP'), list(rows).index('DM_FPS_TARGET') + 1)
 
     def test_render_scale_and_dynamic_resolution_only_where_they_act(self):
         base = {'RENDER_SCALE': '3', 'DYNAMIC_RESOLUTION': 1}
         rows = self.rows('010012101468C000', base)
-        self.assertEqual((rows['DM_RENDER_SCALE']['min'], 'needs' in rows['DM_RENDER_SCALE'], 'needs' in rows['DM_DYNAMIC_RESOLUTION']), (0.5, False, False))
+        self.assertEqual((rows['DM_RENDER_SCALE']['min'], rows['DM_RENDER_SCALE']['note'], 'limits' in rows['DM_RENDER_SCALE'], 'limits' in rows['DM_DYNAMIC_RESOLUTION']), (0.5, '', False, False))
         rows = self.rows('010012101468C000', dict(base, RENDER_SCALE_ABOVE_ONE=1, RESOLUTION_DOCKED=1, DYNAMIC_RESOLUTION_ABOVE_ONE=1))
         self.assertEqual((rows['DM_RENDER_SCALE']['min'], rows['DM_RENDER_SCALE']['max']), (1.0, 3.0))
-        self.assertEqual(rows['DM_RENDER_SCALE']['needs'], 'DM_OPMODE=1')
-        self.assertEqual(rows['DM_DYNAMIC_RESOLUTION']['needs'], 'DM_OPMODE=1&DM_RENDER_SCALE>1')
+        self.assertIn('lower scales look the same as 100%', rows['DM_RENDER_SCALE']['note'])
+        self.assertEqual(rows['DM_RENDER_SCALE']['limits'], [['DM_OPMODE=1', 'No effect in Handheld mode.']])
+        self.assertEqual(rows['DM_DYNAMIC_RESOLUTION']['limits'], [['DM_OPMODE=1', 'No effect in Handheld mode.'], ['DM_RENDER_SCALE>1', 'Changes nothing at 100% render scale or below.']])
+        self.assertFalse('needs' in rows['DM_RENDER_SCALE'] or 'needs' in rows['DM_DYNAMIC_RESOLUTION'])   # shown off with the note, never hidden
         rows = self.rows('01006BB00C6F0000', dict(base, RENDER_SCALE_ABOVE_ONE=1, RESOLUTION_DOCKED=1))
-        self.assertEqual(rows['DM_DYNAMIC_RESOLUTION']['needs'], 'DM_OPMODE=1')
+        self.assertEqual(rows['DM_DYNAMIC_RESOLUTION']['limits'], [['DM_OPMODE=1', 'No effect in Handheld mode.']])
 
     def test_needs_forms_are_strict(self):
         self.assertEqual(settings.meta('needs=DM_OPMODE=1@fixups:X&DM_RENDER_SCALE>1@!fixups:Y', 1), {'needs': 'DM_OPMODE=1@fixups:X&DM_RENDER_SCALE>1@!fixups:Y'})
-        self.assertEqual(settings.meta('option_needs=120:DM_VARIABLE_STEP=1@!fixups:FRAME_STEP_120', 1), {'option_needs': '120:DM_VARIABLE_STEP=1@!fixups:FRAME_STEP_120'})
-        for bad in ('needs=DM_OPMODE', 'needs=DM_OPMODE=1&', 'option_needs=DM_VARIABLE_STEP=1', 'needs=DM_RENDER_SCALE>x'):
+        self.assertEqual(settings.meta('option_limits=120:DM_VARIABLE_STEP=1@!fixups:FRAME_STEP_120#Why.', 1),
+                         {'option_limits': '120:DM_VARIABLE_STEP=1@!fixups:FRAME_STEP_120#Why.'})
+        self.assertEqual(settings.meta('limits=DM_OPMODE=1#No effect in Handheld mode.&DM_RENDER_SCALE>1@fixups:X#Why.', 1), {'limits': 'DM_OPMODE=1#No effect in Handheld mode.&DM_RENDER_SCALE>1@fixups:X#Why.'})
+        for bad in ('needs=DM_OPMODE', 'needs=DM_OPMODE=1&', 'option_limits=DM_VARIABLE_STEP=1#x', 'option_limits=120:DM_VARIABLE_STEP=1', 'limits=DM_OPMODE=1', 'needs=DM_RENDER_SCALE>x'):
             with self.subTest(bad=bad), self.assertRaises(SystemExit):
                 settings.meta(bad, 1)
 

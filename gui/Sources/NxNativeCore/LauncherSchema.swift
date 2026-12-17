@@ -39,8 +39,10 @@ public struct LauncherSetting: Decodable, Identifiable, Sendable, Equatable {
     public let defaultValue: String
     public let section: String?
     public let needs: String?
-    /// `{"<value>": "<needs>"}`: a choice offered only while that dependency holds (120 fps with Variable frame rate on, where the build has no 120 Hz step).
-    public var optionNeeds: [String: String]? = nil
+    /// `[[<needs>, <note>], ...]`: the row is drawn but shown off (grayed) with the note while one of these fails, as it would do nothing then.
+    public var limits: [[String]]? = nil
+    /// `{"<value>": [<needs>, <note>]}`: a choice listed but grayed, with the note, while its needs fails (120 fps without Variable frame rate where the build has no 120 Hz step).
+    public var optionLimits: [String: [String]]? = nil
     public let level: String?
     public let base: BaseSize?
     public let options: [[String]]?
@@ -119,20 +121,33 @@ public struct LauncherSetting: Decodable, Identifiable, Sendable, Equatable {
         }
     }
 
+    /// The note of the first limit that fails with these values: the row is shown off with it. nil: the row works.
+    public func limitNote(given values: [String: String]) -> String? {
+        limits?.first { $0.count == 2 && !Self.needsHold($0[0], given: values) }?[1]
+    }
+
+    /// The notes of the choices that cannot be picked with these values, in the row's order, for the line under the row.
+    public func unavailableNotes(given values: [String: String]) -> [String] {
+        choiceOptions.compactMap { opt in optionLimits?[opt.value].flatMap { $0.count == 2 && !Self.needsHold($0[0], given: values) ? $0[1] : nil } }
+    }
+
     /// Evaluates the optional `needs` dependency (see `needsHold`).
     public func isVisible(given values: [String: String]) -> Bool {
         guard let needs else { return true }
         return Self.needsHold(needs, given: values)
     }
 
-    /// The choices offered with these values: those whose `option_needs` holds.
+    /// The choices that can be picked with these values: those whose `option_limits` needs holds (the others stay listed, grayed).
     public func availableOptions(given values: [String: String]) -> [(value: String, label: String)] {
-        choiceOptions.filter { opt in optionNeeds?[opt.value].map { Self.needsHold($0, given: values) } ?? true }
+        choiceOptions.filter { isAvailable($0.value, given: values) }
+    }
+    public func isAvailable(_ value: String, given values: [String: String]) -> Bool {
+        optionLimits?[value].map { $0.count != 2 || Self.needsHold($0[0], given: values) } ?? true
     }
 
     /// A choice that is no longer offered moves to the nearest one listed before it that is (120 fps → 60 fps, as the host itself does), else the first offered; nil when `value` stays.
     public func fallback(for value: String, given values: [String: String]) -> String? {
-        guard kind == "choice", let need = optionNeeds?[value], !Self.needsHold(need, given: values) else { return nil }
+        guard kind == "choice", !isAvailable(value, given: values) else { return nil }
         let offered = availableOptions(given: values).map(\.value)
         let all = choiceOptions.map(\.value)
         if let i = all.firstIndex(of: value), let before = all[..<i].last(where: { offered.contains($0) }) { return before }
@@ -157,12 +172,13 @@ public struct LauncherSetting: Decodable, Identifiable, Sendable, Equatable {
         case env, kind, label, note
         case defaultValue = "default"
         case section, needs, level, base, options, min, max, step, on, off
-        case optionNeeds = "option_needs"
+        case limits
+        case optionLimits = "option_limits"
     }
 }
 
 public extension Array where Element == LauncherSetting {
-    /// The choices that change because another row made them unavailable (`option_needs`), each moved by `fallback`; values in `fixed` (env.txt) stay.
+    /// The choices that change because another row made them unavailable (`option_limits`), each moved by `fallback`; values in `fixed` (env.txt) stay.
     func dependencyChanges(given values: [String: String], fixed: Set<String> = []) -> [String: String] {
         var now = values, changes: [String: String] = [:]
         for _ in 0..<count {   // a change can make another choice unavailable; the list is finite, so this settles

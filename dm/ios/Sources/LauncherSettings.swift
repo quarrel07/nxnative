@@ -6,7 +6,8 @@ struct Setting: Decodable, Identifiable {
     let env, kind, label, note, def: String
     let section: String?   // heading on the settings screen; absent in older bundles
     let needs: String?     // "<VAR>=<value>" ("<VAR>=<a>|<b>", "<VAR>><number>", parts joined by &): a sub-setting, drawn only while each holds (needsHold)
-    let optionNeeds: [String: String]?   // {"<value>": "<needs>"}: a choice offered only while that holds (120 fps with Variable frame rate on, without a 120 Hz step)
+    let limits: [[String]]?   // [[<needs>, <note>], ...]: the row is drawn but shown off (grayed) with the note while one fails, as it would do nothing then
+    let optionLimits: [String: [String]]?   // {"<value>": [<needs>, <note>]}: a choice listed but grayed, its note shown, while that fails (120 fps without Variable frame rate)
     let level: String?     // "basic": shown first (the Mac window's Basic settings); any other or none: Advanced settings. The iPhone keeps one list
     let base: Base?        // render scale: the 3D views' size at 1.0, docked and handheld, for the size in pixels (the Mac window)
     struct Base: Decodable { let docked, handheld: [Int] }
@@ -41,7 +42,7 @@ struct Setting: Decodable, Identifiable {
         default: return true
         }
     }
-    enum CodingKeys: String, CodingKey { case env, kind, label, note, def = "default", section, needs, level, base, options, min, max, step, on, off, optionNeeds = "option_needs" }
+    enum CodingKeys: String, CodingKey { case env, kind, label, note, def = "default", section, needs, level, base, options, min, max, step, on, off, limits, optionLimits = "option_limits" }
 }
 
 // A needs: parts joined by &, each <VAR>=<value>[|<value>...] or <VAR>><number> (a range above it); a part naming a setting this game does not have holds
@@ -59,17 +60,28 @@ func needsHold(_ needs: String, _ values: [String: String]) -> Bool {
         return true
     }
 }
-// Whether a choice is offered with these values (option_needs)
+// Whether a choice can be picked with these values (option_limits)
 func optionHolds(_ s: Setting, _ value: String, _ values: [String: String]) -> Bool {
-    s.optionNeeds?[value].map { needsHold($0, values) } ?? true
+    s.optionLimits?[value].map { $0.count != 2 || needsHold($0[0], values) } ?? true
+}
+// The note of the row's first limit that fails: the row is shown off with it (nil: it works)
+func limitNote(_ s: Setting, _ values: [String: String]) -> String? {
+    s.limits?.first { $0.count == 2 && !needsHold($0[0], values) }?[1]
+}
+// The listed choices that cannot be picked with these values (grayed), and their notes in the row's order
+func grayedOptions(_ s: Setting, _ values: [String: String]) -> Set<String> {
+    Set((s.options ?? []).map { $0[0] }.filter { !optionHolds(s, $0, values) })
+}
+func grayedNotes(_ s: Setting, _ values: [String: String]) -> [String] {
+    (s.options ?? []).compactMap { o in optionHolds(s, o[0], values) ? nil : s.optionLimits?[o[0]]?.last }
 }
 struct SettingsFile: Decodable { let settings: [Setting] }
 
 // The Frame rate row offers 40 and 120 only where the screen shows 120 Hz: on an iPhone or iPad the host's reading of the game's screen (front_ios.m front_screen_max_fps:
 // 60 on a screen below 120 Hz and in Low Power Mode, where the host holds 30 or 60 anyway, hle_nvn.c fps40_refused / high_cap_tick). The value in use stays listed, so a
 // choice made on another screen is not dropped. The Mac app's window keeps every option: its display can change under the window
-func offeredOptions(_ s: Setting, current: String?, values: [String: String] = [:]) -> [[String]] {
-    let options = (s.options ?? []).filter { $0[0] == current || optionHolds(s, $0[0], values) }   // option_needs: not offered while what it needs is off
+func offeredOptions(_ s: Setting, current: String?) -> [[String]] {
+    let options = s.options ?? []
     #if canImport(UIKit)
     guard s.env == "DM_FPS_TARGET", front_screen_max_fps() < 120 else { return options }
     return options.filter { ($0[0] != "120" && $0[0] != "40") || $0[0] == current }
@@ -126,7 +138,7 @@ final class LauncherModel: ObservableObject {
         settle()   // a choice saved before it depended on another row
     }
 
-    // A choice another row made unavailable (option_needs: 120 fps when Variable frame rate turns off, on a build without a 120 Hz step) moves to the nearest one listed
+    // A choice another row made unavailable (option_limits: 120 fps when Variable frame rate turns off, on a build without a 120 Hz step) moves to the nearest one listed
     // before it that is offered (60 fps, what the host would run), else the first offered, so the screen shows what the game does. Values an env file or the launch set stay.
     // A move here may run settle again through didSet; that run finds nothing left to move, as each move takes a choice that is offered
     private func settle() {
@@ -234,7 +246,7 @@ final class LauncherModel: ObservableObject {
     // A choice made while the game runs (the iOS in-game menu, GameMenu.swift): saved as Play saves it, so the settings screen shows it at the next start, and put in the environment.
     // A value an env file or the launch fixed stays
     func choose(_ s: Setting, _ v: String) {
-        guard !fixed.contains(s.env), s.accepts(v) else { return }
+        guard !fixed.contains(s.env), s.accepts(v), optionHolds(s, v, values), limitNote(s, values) == nil else { return }   // a grayed choice or row is not taken
         values[s.env] = v; store(s, v); setenv(s.env, v, 1)
         fputs("launcher: \(s.env)=\(v) (in-game menu)\n", stderr)
     }

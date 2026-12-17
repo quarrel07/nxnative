@@ -85,9 +85,10 @@ private func gzipTest(_ text: String) -> Data {
         m.values["DM_RUMBLE"] = "0"
         expect(!m.rows(in: "Controls").contains { $0.env == "DM_RUMBLE_GAIN" }, "a sub-setting is hidden while its setting is off")
         expect(m.rows(in: "Controls").contains { $0.env == "DM_RUMBLE" }, "the setting it depends on stays drawn")
-        for (fps, shown) in [("60", true), ("120", true), ("30", false)] {   // needs=DM_FPS_TARGET=60|120: drawn at either value
+        for (fps, works) in [("60", true), ("120", true), ("30", false)] {   // limits=DM_FPS_TARGET=60|120: always drawn, shown off outside them
             m.values["DM_FPS_TARGET"] = fps
-            expect(m.rows(in: "Game").contains { $0.env == "DM_VARIABLE_STEP" } == shown, "Variable frame rate at \(fps) fps is " + (shown ? "drawn" : "hidden"))
+            let v = m.settings.first { $0.env == "DM_VARIABLE_STEP" }!
+            expect(m.rows(in: "Game").contains { $0.env == "DM_VARIABLE_STEP" } && (limitNote(v, m.values) == nil) == works, "Variable frame rate at \(fps) fps is drawn and " + (works ? "on offer" : "shown off"))
         }
         m.values["DM_FPS_TARGET"] = file.settings.first { $0.env == "DM_FPS_TARGET" }!.def
         m.values["DM_RUMBLE"] = "1"
@@ -173,25 +174,31 @@ private func gzipTest(_ text: String) -> Data {
         LauncherModel([aspect], defaults: d).apply(persist: false)
         expect(String(cString: getenv("DM_SCREEN_ASPECT")) == "0", "without the screen, a launch override wins over the launcher.json default")
         unsetenv("DM_SCREEN_ASPECT"); setenv("DM_ENV_LAUNCH_KEYS", "", 1)
-        // option_needs: 120 fps only with Variable frame rate on (a build without a 120 Hz step); turning it off moves the row to 60, what the host runs
-        let rate = try! JSONDecoder().decode(Setting.self, from: Data(#"{"env":"DM_FPS_TARGET","kind":"choice","label":"Frame rate","note":"","default":"0","options":[["0","Game's own"],["30","30 fps"],["60","60 fps"],["120","120 fps"]],"option_needs":{"120":"DM_VARIABLE_STEP=1"}}"#.utf8))
-        let vrr = try! JSONDecoder().decode(Setting.self, from: Data(#"{"env":"DM_VARIABLE_STEP","kind":"toggle","label":"Variable frame rate","note":"","default":"0","needs":"DM_FPS_TARGET=60|120"}"#.utf8))
-        let dyn = try! JSONDecoder().decode(Setting.self, from: Data(#"{"env":"DM_DYNAMIC_RESOLUTION","kind":"toggle","label":"Dynamic resolution","note":"","default":"0","needs":"DM_OPMODE=1&DM_RENDER_SCALE>1"}"#.utf8))
+        // option_limits: 120 fps listed but grayed without Variable frame rate (a build without a 120 Hz step); turning it off moves the row to 60, what the host runs.
+        // limits: rows shown off with their note, never hidden
+        let rate = try! JSONDecoder().decode(Setting.self, from: Data(#"{"env":"DM_FPS_TARGET","kind":"choice","label":"Frame rate","note":"","default":"0","options":[["0","Game's own"],["30","30 fps"],["60","60 fps"],["120","120 fps"]],"option_limits":{"120":["DM_VARIABLE_STEP=1","120 fps needs Variable frame rate on."]}}"#.utf8))
+        let vrr = try! JSONDecoder().decode(Setting.self, from: Data(#"{"env":"DM_VARIABLE_STEP","kind":"toggle","label":"Variable frame rate","note":"","default":"0","level":"basic","limits":[["DM_FPS_TARGET=60|120","Works at 60 or 120 fps."]]}"#.utf8))
+        let dyn = try! JSONDecoder().decode(Setting.self, from: Data(#"{"env":"DM_DYNAMIC_RESOLUTION","kind":"toggle","label":"Dynamic resolution","note":"","default":"0","limits":[["DM_OPMODE=1","No effect in Handheld mode."],["DM_RENDER_SCALE>1","Changes nothing at 100% render scale or below."]]}"#.utf8))
         let savedRate = d.object(forKey: "launcher.DM_FPS_TARGET"), savedVrr = d.object(forKey: "launcher.DM_VARIABLE_STEP")   // put back after: the checks below read them
         d.set("120", forKey: "launcher.DM_FPS_TARGET"); d.set("1", forKey: "launcher.DM_VARIABLE_STEP")
         let rm = LauncherModel([rate, vrr, dyn], defaults: d)
-        expect(rm.values["DM_FPS_TARGET"] == "120" && offeredOptions(rate, current: "60", values: rm.values).map { $0[0] } == ["0", "30", "60", "120"], "120 fps with Variable frame rate on stays and is offered")
+        expect(rm.values["DM_FPS_TARGET"] == "120" && grayedOptions(rate, rm.values).isEmpty && grayedNotes(rate, rm.values).isEmpty, "120 fps with Variable frame rate on stays, nothing grayed")
         rm.values["DM_VARIABLE_STEP"] = "0"
-        expect(rm.values["DM_FPS_TARGET"] == "60" && offeredOptions(rate, current: "60", values: rm.values).map { $0[0] } == ["0", "30", "60"], "Variable frame rate off: 120 fps moves to 60 and is not offered")
+        expect(rm.values["DM_FPS_TARGET"] == "60" && grayedOptions(rate, rm.values) == ["120"] && grayedNotes(rate, rm.values) == ["120 fps needs Variable frame rate on."] && offeredOptions(rate, current: "60").count == 4,
+               "Variable frame rate off: 120 fps moves to 60 and stays listed, grayed, with its note")
+        rm.choose(rate, "120")
+        expect(rm.values["DM_FPS_TARGET"] == "60", "a grayed choice is not taken")
         d.set("0", forKey: "launcher.DM_VARIABLE_STEP")
         expect(LauncherModel([rate, vrr, dyn], defaults: d).values["DM_FPS_TARGET"] == "60", "a saved 120 fps without Variable frame rate loads as 60")
         d.set(savedRate, forKey: "launcher.DM_FPS_TARGET"); d.set(savedVrr, forKey: "launcher.DM_VARIABLE_STEP")
+        rm.values["DM_FPS_TARGET"] = "30"
+        expect(rm.visible(vrr) && limitNote(vrr, rm.values) == "Works at 60 or 120 fps.", "Variable frame rate at 30 fps: drawn, shown off with its note")
         rm.values["DM_OPMODE"] = "1"; rm.values["DM_RENDER_SCALE"] = "1.00"
-        expect(!rm.visible(dyn), "needs with >: hidden at a render scale of 1.0")
+        expect(rm.visible(dyn) && limitNote(dyn, rm.values) == "Changes nothing at 100% render scale or below.", "limits with >: shown off at a render scale of 1.0")
         rm.values["DM_RENDER_SCALE"] = "1.50"
-        expect(rm.visible(dyn), "needs with > and &: shown docked above 1.0")
+        expect(limitNote(dyn, rm.values) == nil, "limits: on docked above 1.0")
         rm.values["DM_OPMODE"] = "0"
-        expect(!rm.visible(dyn), "needs with &: hidden in handheld")
+        expect(rm.visible(dyn) && limitNote(dyn, rm.values) == "No effect in Handheld mode.", "limits: shown off in handheld, with why")
         setenv("DM_SAVED_CHOICES", "0", 1); unsetenv("DM_FPS_TARGET"); unsetenv("DM_PSO_MTL4")
         let plain = LauncherModel(file.settings, defaults: d)
         expect(plain.values["DM_FPS_TARGET"] == fps.def, "DM_SAVED_CHOICES=0 starts from the defaults")
@@ -207,7 +214,8 @@ private func gzipTest(_ text: String) -> Data {
         setenv("DM_ENV_FILE_KEYS", "", 1); unsetenv("DM_FULLSCREEN"); unsetenv("DM_OPMODE")
         let mm = LauncherModel(mac.settings, defaults: d)
         expect(mm.sections(basic: true) == ["Game", "Controls"] && mm.sections(basic: false) == ["Game", "Controls", "Performance"], "Basic and Advanced keep the list's sections")
-        expect(mm.rows(in: "Game", basic: true).map(\.env) == ["DM_FPS_TARGET", "DM_RENDER_SCALE", "DM_OPMODE", "DM_LANG", "DM_FULLSCREEN"], "Basic rows in the list's order")
+        expect(mm.rows(in: "Game", basic: true).map(\.env) == ["DM_FPS_TARGET"] + (mac.settings.contains { $0.env == "DM_VARIABLE_STEP" } ? ["DM_VARIABLE_STEP"] : []) + ["DM_RENDER_SCALE", "DM_OPMODE", "DM_LANG", "DM_FULLSCREEN"],
+               "Basic rows in the list's order, Variable frame rate right under Frame rate")
         expect(!file.settings.contains { $0.env == "DM_FULLSCREEN" } && mm.values["DM_FULLSCREEN"] == "0", "Display mode is the Mac's, Window by default")
         mm.values["DM_FULLSCREEN"] = "1"; mm.apply()
         expect(String(cString: getenv("DM_FULLSCREEN")) == "1" && d.string(forKey: "launcher.DM_FULLSCREEN") == "1", "Fullscreen goes into the environment and is saved")

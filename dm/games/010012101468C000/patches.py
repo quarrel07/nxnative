@@ -246,8 +246,6 @@ def game_clock(ctx):
         emit(B(here(), a + 8))
         put(a, [B(a, s), 0xd503201f], f'[local] pause screen {"timer" if d == 8 else "nodes"}: the latched step, else the game\'s 1/60 s')
     ctx.capabilities.add('FRAME_STEP_VARIABLE')
-    # The launcher: whole-vsync steps leave the game's ticks of 1/60 s, at most one a frame's time, so a 30 fps cap runs the game at half speed: no 30 fps choice
-    ctx.capabilities.add('FRAME_STEP_NO_30')
 
 
 def render_step(ctx):   # one frame step rule a module: the render size and the clock
