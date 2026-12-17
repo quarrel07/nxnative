@@ -46,3 +46,8 @@ shader_note	Metroid Prime Remastered shaders
 mem_used	0x6600000
 # the game's own allocator refuses a heap that does not start on a 1 MB boundary (a Switch's heap starts on a 2 MB one) and crashes on a null pointer at boot; the heap lies a multiple of 2 MB below the alias region
 mem_alias_align	0x200000
+
+# ---- Frame rate ----
+# The game's own ticks of 1/60 s by default (at least one a frame). With DM_VARIABLE_STEP=1 and a target of 60 or 120 each frame is one tick of the time it took,
+# up to that cap (patches.py: the game clock)
+fps_max	120

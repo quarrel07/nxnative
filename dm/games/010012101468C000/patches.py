@@ -63,6 +63,9 @@ def locate(module):
     for at, which in calls:
         if word(at) != _bl(at, 0x1248 if which == 'w' else 0x1250): raise MatchError(f'no bl GetScreen{"Width" if which == "w" else "Height"} at {at:#x}')
     if word(dyn_call) != _bl(dyn_call, dyn_get): raise MatchError(f'no bl GetResolutionScale at {dyn_call:#x}')
+    for name, (at, words) in clock_expect.items():
+        got = [f'{word(at + 4 * i):08x}' for i in range(len(words))]
+        if got != words: raise MatchError(f'{name} at {at:#x} reads {" ".join(got)}')
     return anchor, 'v0'
 
 
@@ -162,8 +165,90 @@ def render_size(ctx):
     ctx.render_scale = 3   # the largest scale the stubs take (4800x2700)
 
 
+# The game's clock (DM_VARIABLE_STEP). CGameArchitectureSupport::Update (main+0x3c81c8, once a frame) adds the time since its previous call, at most 1/60 s, to an
+# accumulator (+0xa0) and then runs simulation ticks of the constant 1/60 s (w27, main+0x3c8304) while the accumulator holds one, at least one a call: BeginSimulationTick,
+# CInputGenerator::Update, TimerTick (the step every game object's Think gets), the area loads, EndSimulationTick. So each frame is at least one 1/60 s tick: at 120 frames
+# a second the game ran twice as fast, and below 60 in slow motion. GetSimulationTimeStep and GetTotalSimulationTimeStep (main+0x3c819c / +0x3c81ac, about 50 callers:
+# velocity estimates, jump launch speeds, camera blends, the time dilation manager) return the same constant.
+# With the host's measured intervals (state +0x300 nonzero; DM_VARIABLE_STEP=1 at a target of 60 or 120) each frame runs exactly one tick whose step is the time since the
+# previous one, from the host's running total (+0x310, 30 Hz units; the mark at +0x318), held to 1/240 s .. 250 ms (a longer gap, a pause or a load, is one 1/60 s step):
+# w27 = the step and the accumulator 0, so the game's own loop runs once. The step is added to the game-time record (+0x18, seconds) and latched at +0x30c (x 30), and the
+# two getters return it. Otherwise (+0x300 0: integer steps, a movie, target 0) w27 is the game's 1/60 s, the latch 0 and the getters the game's constant.
+clock_at, clock_back = 0x3c8304, 0x3c8348        # mov w27,#0x8889; movk w27,#0x3c88,lsl #16 (then b 0x3c8348: the loop's first tick)
+getters = (0x3c819c, 0x3c81ac)                    # GetSimulationTimeStep, GetTotalSimulationTimeStep: mov w8,#0x8889; movk; fmov s0,w8; ret
+clock_expect = {
+    'tick step': (clock_at, ['5291113b', '72a7911b', '1400000f']),
+    'accumulator': (0x3c8340, ['bd00a28a']),                           # str s10,[x20,#0xa0] (the loop's remainder)
+    'step getter': (getters[0], ['52911128', '72a79108', '1e270100', 'd65f03c0']),
+    'total step getter': (getters[1], ['52911128', '72a79108', '1e270100', 'd65f03c0']),
+    'timer tick': (0x3c8414, ['4ea91d20']),                            # mov v0.16b,v9.16b (s9 = w27) before CArchMsgParmTimerTick
+    'pause timer': (0xfa1470, ['52911128', '72a79108']),               # CGameRenderJobMP1::RenderPauseScreenElements: w8 = 1/60, added to its timer +0x1728
+    'pause nodes': (0xfa18b8, ['52911134', '72a79114']),               # w20 = 1/60, the step its loop hands each pause screen node (vtable +0x30)
+}
+
+
+
+
+def game_clock(ctx):
+    here, emit, site, put = ctx.here, ctx.emit, ctx.site, ctx.put
+    o = ctx.base - anchor   # 1.0.0's addresses, moved with the anchor locate found
+    cbz = lambda t, frm, to: 0x34000000 | (((to - frm) >> 2) & 0x7ffff) << 5 | t
+    a = clock_at + o
+    site(a, _le(clock_expect['tick step'][1][:2]))
+    s = here(); emit(ADRP(16, s, ctx.state))
+    own = s + 4 * 29
+    emit(0xb9400211); emit(cbz(17, here(), own))                 # ldr w17,[x16]; cbz w17,own          target 0: the game's own
+    emit(0xb9430211); emit(cbz(17, here(), own))                 # ldr w17,[x16,#0x300]; cbz w17,own   no measured intervals
+    for w in (0xfd418a05, 0xfd418e06, 0x1e6638a7,                # d5 = total; d6 = mark; d7 = total - mark
+              0x1e681003, 0x1e6348e4, 0x1e63d003, 0x1e635884,    # d4 = clamp(d7, 0.125, 7.5)
+              0x1e6c1002, 0x1e6320e0, 0x1e64cc44,                # over 7.5: d4 = 0.5 (one 1/60 s step)
+              0x1e6428c2, 0x1e62cca7, 0xfd018e07,                # mark = over 7.5 ? total : mark + step
+              0x1e624080, 0xbd030e00,                            # s0 = step (30 Hz units); latch it at +0x30c
+              0x1e27d003, 0x1e231800, 0x1e26001b,                # s0 = step / 30 (seconds); w27 = s0
+              0x1e22c004, 0xfd400e03, 0x1e642863, 0xfd000e03,    # game seconds (+0x18) += s0
+              0xb900a29f):                                       # str wzr,[x20,#0xa0]: the accumulator 0, one tick of w27
+        emit(w)
+    emit(B(here(), clock_back + o))
+    assert here() == own, 'game clock stub: the cbz must land on own'
+    for w in (0x5291113b, 0x72a7911b, 0xb9030e1f):               # own: w27 = 1/60 s (the game's); the latch 0
+        emit(w)
+    emit(B(here(), clock_back + o))
+    put(a, [B(a, s), 0xd503201f], '[local] game clock: one tick of the measured frame interval from the host (DM_VARIABLE_STEP), else the game\'s 1/60 s ticks')
+    for g in getters:
+        g += o
+        site(g, _le(['52911128']))
+        s = here(); emit(ADRP(16, s, ctx.state))
+        for w in (0xbd430e00, 0x1e202008, 0x540000a0,            # ldr s0,[x16,#0x30c] (the latched step x 30); fcmp s0,#0.0; b.eq own
+                  0x52a83e11, 0x1e270230, 0x1e301800, 0xd65f03c0,  # s0 = latch / 30; ret
+                  0x52911128):                                   # own: the game's mov w8,#0x8889
+            emit(w)
+        emit(B(here(), g + 4))
+        put(g, [B(g, s)], '[local] simulation time step getter: the measured step latched by the game clock, else the game\'s 1/60 s')
+    # The pause screen's drawing (CGameRenderJobMP1::RenderPauseScreenElements, once a presented frame while the pause screen shows) adds 1/60 s to its
+    # timer (+0x1728) and hands 1/60 s to each of its scene nodes, so at 120 its animation ran twice as fast. Both take the latched step (1/60 s when none).
+    for name, d in (('pause timer', 8), ('pause nodes', 20)):
+        a = clock_expect[name][0] + o
+        site(a, _le(clock_expect[name][1]))
+        s = here(); emit(ADRP(16, s, ctx.state))
+        for w in (0xb9430e11, 0x340000f1,                        # ldr w17,[x16,#0x30c]; cbz w17,own (no latched step)
+                  0x1e270230, 0x52a83e11, 0x1e270231,            # s16 = the latch; s17 = 30.0
+                  0x1e311a10, 0x1e260200 | d):                   # s16 = the step in seconds; wD = s16
+            emit(w)
+        emit(B(here(), a + 8))
+        emit(0x52911120 | d); emit(0x72a79100 | d)              # own: wD = 1/60 s, the game's
+        emit(B(here(), a + 8))
+        put(a, [B(a, s), 0xd503201f], f'[local] pause screen {"timer" if d == 8 else "nodes"}: the latched step, else the game\'s 1/60 s')
+    ctx.capabilities.add('FRAME_STEP_VARIABLE')
+
+
+def render_step(ctx):   # one frame step rule a module: the render size and the clock
+    render_size(ctx)
+    game_clock(ctx)
+
+
 MATCH_FRAME_STEP = {'main': [
-    {'name': 'render size from the host\'s render scale (local experiment)', 'locate': locate, 'stub': render_size, 'reviewed': ['v0']},
+    {'name': 'render size from the host\'s render scale (local experiment) and the game clock from measured frame intervals', 'locate': locate, 'stub': render_step,
+     'reviewed': ['v0']},
 ]}
 
 # How general each patch is and could be (dm/tools/docs_patches.py "Binding", listed in docs/agents/game-patches.md)
@@ -171,3 +256,5 @@ BINDING = [
     {'what': "render size from the host's render scale (local experiment)", 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
      'why': "the 1600x900 docked size is a constant at fixed places of this build, each word checked before it is replaced; no build ID is asked for, but a build whose words differ gets no stub; a local experiment"},
 ]
+BINDING.append({'what': 'game clock from measured frame intervals (DM_VARIABLE_STEP)', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',
+                'why': "CGameArchitectureSupport::Update's tick step and the two simulation step getters at fixed places of this build, each word checked before it is replaced"})
