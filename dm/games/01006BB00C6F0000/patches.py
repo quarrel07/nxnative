@@ -316,6 +316,28 @@ def render_size(ctx):
             emit(w)
         emit(B(here(), at + 4))
         put(at, [B(at, s)], '[local] effects: nn::vfx frame rate = the update\'s step in 1/60 s (main+0x1cc6e88 x 60), was 1.0')
+    # Fixed per-update amounts. A few timers add a constant from read-only data once an update, the 1/60 s step written out (1/60 at main+0x16aff8c, -1/60 at
+    # +0x16af758, 1/30 at +0x16afa58, -1/30 at +0x16afb00), so at 120 they ran twice as fast: an actor's color fade (alpha at +0x156c of its +0x1560 color, out at
+    # -1/60 and +1/60 an update toward 0, main+0x70f970, in at 1/30 an update toward 1, main+0x70f3e0), a render pass's fade timer (+0xc8 against its length +0xc4,
+    # main+0x1071ae0) and the Zol's split jump (state ZolToBlob, 0..1 at +0x1938 over 0.5 s, main+0x21ba70). Each load of the constant (ldr sD,[x8,#lit], after the game's adrp x8) branches to a stub
+    # that loads the update's step (main+0x1cc6e88) times the same multiple of 1/60 (x2 and the sign are exact, so at the game's own 1/60 s the value is the constant).
+    for at, word, k in ((0x70f9a0, 0xbd475902, -1), (0x70f9c0, 0xbd4f8d02, 1), (0x70f410, 0xbd4b0105, -2), (0x70f42c, 0xbd4a5905, 2),
+                        (0x1071afc, 0xbd4f8d02, 1), (0x21ba98, 0xbd4a5901, 2)):
+        d = word & 31
+        site(at, _le([word])); s = here(); emit(ADRP(8, here(), 0x1cc6000)); emit(0xbd4e8900 | d)   # ldr sD,[x8,#0xe88] (the update's step)
+        if abs(k) == 2: emit(0x1e202800 | d << 16 | d << 5 | d)                                       # fadd sD,sD,sD
+        if k < 0: emit(0x1e214000 | d << 5 | d)                                                        # fneg sD,sD
+        emit(B(here(), at + 4))
+        put(at, [B(at, s)], f'[local] per-update timer: {k:+d}/60 -> {k:+d} x the update\'s step (main+0x1cc6e88)')
+    # Root motion. After each update's frame advance a skeletal animation component (main+0x1033440, on its +0x60) evaluates the root bone one update ahead,
+    # at frame + step x the factor at +0x88 (main+0x10334f8), for the motion the actor moves by. That look-ahead is one 1/60 s frame; it becomes one update, as
+    # the frame advance above (the step x the update's step x 60, 1.0 at 1/60 s). fmul s0,s0,s1 branches to a stub that also scales s0 (x16, x17, s16, s17 are free
+    # before the play policy call).
+    site(0x10334f8, _le([0x1e210800])); s = here(); emit(0x1e210800); emit(ADRP(16, here(), 0x1cc6000))
+    for w in (0xbd4e8a10, 0x52a84e11, 0x1e270231, 0x1e310a10, 0x1e300800):   # ldr s16,[x16,#0xe88]; mov w17,#60.0; fmov s17,w17; fmul s16,s16,s17; fmul s0,s0,s16
+        emit(w)
+    emit(B(here(), 0x10334fc))
+    put(0x10334f8, [B(0x10334f8, s)], '[local] root-motion look-ahead: one update ahead (the step x the update\'s step x 60), not one 1/60 s frame')
     ctx.capabilities.add('FRAME_STEP_VARIABLE')
     ctx.capabilities.add('DYNAMIC_RESOLUTION')
     ctx.render_scale = 3.1   # the largest scale the stubs take (5952x3348): from 3.11 on the render-target pool's size no longer fits the game's 32 bits
@@ -328,3 +350,5 @@ BINDING.append({'what': 'game clock from measured frame intervals and no skipped
                 'why': "the game clock's mode test and the frame pacer's step store at fixed places of this build"})
 BINDING.append({'what': 'animation frames and effect frame rate follow the update\'s step', 'now': 'build', 'goal': 'build', 'purpose': 'frame rate',
                 'why': "nn::g3d's frame advance (six copies, inlined and out of line) and the effect manager's seven nn::vfx Calculate calls at fixed places of this build"})
+BINDING.append({'what': 'per-update timers and the root-motion look-ahead follow the update\'s step', 'now': 'build', 'goal': 'build', 'purpose': 'frame rate',
+                'why': 'loads of the 1/60 and 1/30 constants at six fixed places of this build and the root-motion look-ahead multiply at main+0x10334f8'})
