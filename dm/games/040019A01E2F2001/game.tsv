@@ -34,6 +34,11 @@ app_pool	0x240000000
 # the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon
 sys_resource	0x0
 
+# ---- Frame rate ----
+# The game's own frame rate by default (60 in Quality, 120 in Performance at a 120 Hz display). With DM_VARIABLE_STEP=1 and a target of 60 or 120 the step is the time
+# each frame took, up to that cap (patches.py: the main update's step and the places that read it)
+fps_max	120
+
 # ---- Shader split ----
 shader_groups	/Worlds/=worlds /Patch/=patch /Preload/=preload /UI/=ui
 shader_note	Metroid Prime 4: Beyond – Nintendo Switch 2 Edition shaders

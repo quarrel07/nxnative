@@ -57,6 +57,28 @@ No game-specific executable cuts, no `patches.py`, and no host per-game branches
 - **Control speed:** the right stick held 1.0 s (scripted, at 100 s) turned Samus to the same view in both modes: 6 to 10 s later the two pictures line up within 16 px of 640 (about 2%, about one 60 fps frame of the hold). A 1.5 s walk after it reached the rock wall in both runs, so it does not compare distance.
 - **Boot:** the game asks for 120 for about 100 frames at boot before its settings arrive, then follows the saved preference.
 
+## Variable frame rate
+
+**Not finished: only 120 fps on a 120 Hz screen has been measured; a rate between 60 and 120 has not been checked.**
+
+- **What it is:** the launcher's **Frame rate** 120 fps with **Variable frame rate** on (`DM_FPS_TARGET=120`, `DM_VARIABLE_STEP=1`; `patches.py`, `variable_step`; `fps_max 120` in `game.tsv`). The game's step is the time each frame took, measured by the host, up to the screen's 120 Hz, and the scene is drawn at 3840×2160 at TV 4K. **Game's own** (the default) runs the game's own code everywhere.
+- **How it works:** the main update's step (`main+0x103e58`) comes from the host's running total of frame intervals, held to 1/240 s–250 ms, and the four other places that divide the frame state's interval by its rate (`main+0x2dd750`, `+0x2e758c`, `+0x87defc`, `+0xb60ab4`) read the same step. While the host sets the frame rate the game runs in its Performance mode whatever the menu or the save says: the game's six reads of the Graphics Mode Preference (the word at `[main+0x1885488]`; `main+0x99ab14`, `+0x99ab3c`, `+0x79cfc4`, `+0x79d104`, `+0x84ffa4`, `+0x99aca0`) take Performance, nothing is stored, and the frame routine's 120 Hz branch reads its preference flag as Performance (`main+0x1042d8`), so the frame state is 1/120 at 120 Hz and 1/60 while the host runs a movie at 60. The setting itself is not changed, so the menu and `save.bin` keep the player's choice. The render-size table's 120 fps half takes its 60 fps half's sizes (`main+0xd6a240`), so Performance's 1920×1080 does not apply.
+- **Why the preference matters:** the game pairs the preference with the frame rate in its own rules. `main+0x99ab04` sets an update-rate index (`main+0x1831eb0`: 2 at 120 fps in Performance, else 1) that 61 places read to pick per-update amounts, the camera turn among them, and the same pair picks the render-size table's half. In Quality at 120 updates a second the camera turned twice as far as the game's own modes.
+- **Measured 2026-12-16 (same machine and settings as above, Fury Green, standing 94–104 s after start, right stick held 1.0 s at 105 s):**
+
+  | | Game's own, Quality (60) | Game's own, Performance (120) | Variable, Quality save | Variable, Performance save |
+  |---|---|---|---|---|
+  | Frame rate | 60.00 fps | 120.01 fps | 119.96 fps | 119.96 fps |
+  | Frame time p50 / p95 / max | 16.67 / 16.69 / 16.77 ms | 8.33 / 8.36 / 8.43 ms | 8.34 / 8.35 / 8.38 ms | 8.34 / 8.35 / 8.39 ms |
+  | Frames over 25 ms | 0 of 600 | 0 of 1,200 | 0 of 1,200 | 0 of 1,200 |
+  | GPU time p50 / p95 | 8.03 / 8.35 ms | 5.59 / 6.75 ms | 7.35 / 8.01 ms | 6.87 / 7.97 ms |
+  | Window (WindowCrop) | 3840×2160 | 1920×1080 | 3840×2160 | 3840×2160 |
+  | Game time against real time | 1/60 s a frame | 1/120 s a frame | 9.995 s in 9.995 s | 9.995 s in 9.995 s |
+  | Right-stick turn, 1.0 s | to the wall | to the wall | to the wall | to the wall |
+
+- **Checked 2026-12-16 on the Quality save with the setting on (one frame's passes at 99 s, a full-size frame, the turn at 105 s, against the game's own Quality 60):** the render targets of a frame are the same set in both, 44 / 45 at 3840×2160, 13 at 2048×2048, 2 at 2560×1440 (the clamped arm-cannon pass, see below) and 1 at 1920×1080; radar and health bar sit and scale the same in 1:1 crops; the turn reaches the same view at the same times; the settings object still holds Quality (0) and `save.bin` is byte-identical to the save the run started from.
+- **Top rate:** 120 is the host's highest frame-step cap (`nvn_fstep_cap`, every game), which equals this Mac's screen. A cap that follows a faster screen is a host change for all games.
+
 ## Render size (local)
 
 - **[local, not from upstream nxnative] Docked at 4K, the scene is drawn at 3840×2160.** The game keeps a table of {output size, render size} per display mode (filled at `main+0xd6a1e0`, held at `main+0x1843078`): 1920×1080/1920×1080, **3840×2160/2560×1440**, 1280×720/1280×720, 1920×1080/1920×1080. At a 4K output it drew the scene at 2560×1440 and upscaled it, so normal play was a fixed 1440p (no dynamic resolution was seen: every scene pass stayed 2560×1440 standing and walking). The cut in `patches.py` (two words at `0xd6a210` / `0xd6a220`, build `b4d29f87…`) makes the 4K mode's render size 3840×2160.
