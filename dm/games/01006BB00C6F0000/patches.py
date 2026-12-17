@@ -57,7 +57,7 @@ BINDING = [
 # The docked 3D size, which the game keeps below the output by its dynamic-resolution level, becomes the scaled output size unless DM_DYNAMIC_RESOLUTION is on
 # (see "The 3D size"). Each side is rounded to a multiple of 4. Otherwise a scale of 1.0 or less, or none written, keeps the game's own sizes.
 # Up to 3.1 (5952x3348); 2.0 = 3840x2160, 1.5 = 2880x1620.
-from nso_asm import ADRP, B
+from nso_asm import ADRP, B, BL
 import struct
 
 w0, h0 = 1920, 1080
@@ -338,6 +338,38 @@ def render_size(ctx):
         emit(w)
     emit(B(here(), 0x10334fc))
     put(0x10334f8, [B(0x10334f8, s)], '[local] root-motion look-ahead: one update ahead (the step x the update\'s step x 60), not one 1/60 s frame')
+    # Camera approach (main+0xc2120, the camera's follow component, called with the update's step): each update the camera's remaining
+    # distance (+0x248) and its offset from the target shrink by (1 - f), f = min(speed +0x240 x n + base +0x244, 1), and the base grows by
+    # speed x 0.025 x n once the distance is under 0.3. n is the rate x the step (main+0x1cc6e7c x the step), 1.0 at 60 and also 1.0 in
+    # variable mode, where the rate follows the step; so at 120 the item-get move in ran in the same number of updates, half the time.
+    # n is now 60 x the step (the rate's literal 60.0), and f is the fraction for one update of the step: 1 - (1 - f60)^n (powf, main+0x1431990)
+    # with f60 the game's fraction at 1/60 s. At n = 1.0 the game's own f is kept as is.
+    site(0xc2160, _le([0x9000e028, 0xbd4e7d00])); put(0xc2160, [0x52a84e08, 0x1e270100], '[local] camera approach: n = 60.0 x the step (was the rate, which follows the step)')
+    site(0xc2174, _le([0x1e200823])); s = here()
+    for w in (0xbd424662, 0x1e222823, 0x1e2e1004, 0x1e24586a, 0x1e242000):   # ldr s2,[x19,#0x244]; fadd s3,s1,s2; fmov s4,#1.0; fmin s10,s3,s4; fcmp s0,s4
+        emit(w)
+    emit(0x540001e0)                                                                                   # b.eq +15: n = 1.0, keep f60
+    for w in (0xa9bc7bfd, 0x910003fd, 0xa90123e0, 0x2d0407e0, 0xbd002be2, 0x1e204001, 0x1e2a3880):   # save x29,x30,x0,x8,s0-s2; s1 = n; s0 = 1 - f60
+        emit(w)
+    emit(BL(here(), 0x1431990))                                                                        # powf (PLT)
+    for w in (0x1e2e1004, 0x1e20388a, 0xbd402be2, 0x2d4407e0, 0xa94123e0, 0xa8c47bfd):   # s10 = 1 - (1 - f60)^n; restore
+        emit(w)
+    emit(B(here(), 0xc2188))
+    put(0xc2174, [B(0xc2174, s)], '[local] camera approach: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step')
+    # Camera parameters (main+0xc3190, called four times from the follow component with the update's step): each parameter moves toward its
+    # target by min(speed +0x240 x the rate x the step, 1) of the gap per update, the same rate x step = 1.0 in both modes. Now 1 - (1 - f60)^n
+    # with f60 = the speed (the game's fraction at 1/60 s, kept as is at n = 1.0) and n = 60 x the step; x0 (the target camera) is kept.
+    site(0xc31c4, _le([0xf000e008, 0xbd4e7d01, 0xbd424280, 0x1e290822, 0x1e220801, 0x1e2e1002])); s = here()
+    for w in (0xbd424280, 0x1e2e1002, 0x52a84e08, 0x1e270103, 0x1e290863, 0x1e204001, 0x1e222060):   # s0 = speed; s2 = 1; s3 = n; s1 = speed; fcmp n, 1
+        emit(w)
+    emit(0x540001a0)                                                                                     # b.eq +13: n = 1.0, the game's own values
+    for w in (0x1e225801, 0xa9be7bfd, 0x910003fd, 0xf9000be0, 0x1e213840, 0x1e204061):   # s1 = min(speed, 1); save x29, x30, x0; s0 = 1 - f60; s1 = n
+        emit(w)
+    emit(BL(here(), 0x1431990))                                                                          # powf (PLT)
+    for w in (0x1e2e1002, 0x1e203841, 0xf9400be0, 0xa8c27bfd, 0xbd424280):   # s1 = 1 - (1 - f60)^n; s2 = 1; restore; s0 = speed
+        emit(w)
+    emit(B(here(), 0xc31dc))
+    put(0xc31c4, [B(0xc31c4, s)], '[local] camera parameters: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step')
     ctx.capabilities.add('FRAME_STEP_VARIABLE')
     ctx.capabilities.add('DYNAMIC_RESOLUTION')
     ctx.render_scale = 3.1   # the largest scale the stubs take (5952x3348): from 3.11 on the render-target pool's size no longer fits the game's 32 bits
@@ -352,3 +384,5 @@ BINDING.append({'what': 'animation frames and effect frame rate follow the updat
                 'why': "nn::g3d's frame advance (six copies, inlined and out of line) and the effect manager's seven nn::vfx Calculate calls at fixed places of this build"})
 BINDING.append({'what': 'per-update timers and the root-motion look-ahead follow the update\'s step', 'now': 'build', 'goal': 'build', 'purpose': 'frame rate',
                 'why': 'loads of the 1/60 and 1/30 constants at six fixed places of this build and the root-motion look-ahead multiply at main+0x10334f8'})
+BINDING.append({'what': 'the camera\'s approach and parameter fractions follow the update\'s step', 'now': 'build', 'goal': 'build', 'purpose': 'frame rate',
+                'why': 'the follow component main+0xc2120 and its parameter step main+0xc3190 of this build, and the powf import at main+0x1431990'})

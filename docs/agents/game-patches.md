@@ -153,7 +153,7 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 | [The Legend of Heroes: Trails from Zero](#the-legend-of-heroes-trails-from-zero) | 0 | 0 | 0 | 1 | 0 | `game` → `engine` | `structural` |
 | [The Legend of Heroes: Trails into Reverie](#the-legend-of-heroes-trails-into-reverie) | 0 | 0 | 0 | 1 | 0 | `game` | `fingerprint` (2 variants) |
 | [The Legend of Zelda: Breath of the Wild](#the-legend-of-zelda-breath-of-the-wild) | 0 | 0 | 64 | 0 | 0 | `game` ×2, `build` → `game` | `structural`, `fingerprint + find` (16 fns), `fixed` |
-| [The Legend of Zelda: Link's Awakening](#the-legend-of-zelda-links-awakening) | 0 | 0 | 48 | 1 | 0 | `game`, `build` ×4 | `structural`, `fixed` |
+| [The Legend of Zelda: Link's Awakening](#the-legend-of-zelda-links-awakening) | 0 | 0 | 51 | 1 | 0 | `game`, `build` ×5 | `structural`, `fixed` |
 | [The Legend of Zelda: Ocarina of Time](#the-legend-of-zelda-ocarina-of-time) | 0 | 0 | 8 | 3 | 0 | `game` ×7 | `structural`, `fingerprint + find` (31 fns), `fixed` |
 | [The Legend of Zelda: Tears of the Kingdom](#the-legend-of-zelda-tears-of-the-kingdom) | 0 | 0 | 18 | 0 | 0 | `game` ×2 | `fingerprint + find` (6 fns) |
 | [The Legend of Zelda: Tears of the Kingdom – Nintendo Switch 2 Edition](#the-legend-of-zelda-tears-of-the-kingdom--nintendo-switch-2-edition) | 0 | 0 | 14 | 0 | 0 | `game` ×2 | `structural` |
@@ -1185,9 +1185,10 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
 - **`build`**, frame rate, at goal, judgement: game clock from measured frame intervals and no skipped drawing (DM_VARIABLE_STEP). The game clock's mode test and the frame pacer's step store at fixed places of this build
 - **`build`**, frame rate, at goal, judgement: animation frames and effect frame rate follow the update's step. Nn::g3d's frame advance (six copies, inlined and out of line) and the effect manager's seven nn::vfx Calculate calls at fixed places of this build
 - **`build`**, frame rate, at goal, judgement: per-update timers and the root-motion look-ahead follow the update's step. Loads of the 1/60 and 1/30 constants at six fixed places of this build and the root-motion look-ahead multiply at main+0x10334f8
+- **`build`**, frame rate, at goal, judgement: the camera's approach and parameter fractions follow the update's step. The follow component main+0xc2120 and its parameter step main+0xc3190 of this build, and the powf import at main+0x1431990
 
-- **1.1.0 `main`** `909e904a…` ([patches.py:346](../../dm/games/01006BB00C6F0000/patches.py#L346))
-  <details><summary>48 frame-step sites</summary>
+- **1.1.0 `main`** `909e904a…` ([patches.py:378](../../dm/games/01006BB00C6F0000/patches.py#L378))
+  <details><summary>51 frame-step sites</summary>
 
   - frame step `+0xaa6c`: [local render scale] graphics heap (750 MB) grown by the render-target pool's growth
   - frame step `+0xaa9c`: [local render scale] render-target pool (424 MB) x the square of the host's render scale
@@ -1197,6 +1198,9 @@ High-fanout (4+ functions) or multi-variant (3+ variants) exact-fingerprint patc
   - frame step `+0x17834`: [local frame pacing] no 30 fps hold after a long frame: present interval 1 (the game keeps its frame step)
   - frame step `+0x17e48`: [local] game clock: the step is the measured frame interval from the host (DM_VARIABLE_STEP), else the game's own 1/60 s
   - frame step `+0x1bb34`: [local render scale] heap keeps the Switch's size: the pool's room for the graphics heap (0x114600000) is left out of it
+  - frame step `+0xc2160`: [local] camera approach: n = 60.0 x the step (was the rate, which follows the step)
+  - frame step `+0xc2174`: [local] camera approach: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
+  - frame step `+0xc31c4`: [local] camera parameters: the per-update fraction is 1 - (1 - f60)^n, n = 60 x the step
   - frame step `+0x21ba98`: [local] per-update timer: +2/60 -> +2 x the update's step (main+0x1cc6e88)
   - frame step `+0x70f410`: [local] per-update timer: -2/60 -> -2 x the update's step (main+0x1cc6e88)
   - frame step `+0x70f42c`: [local] per-update timer: +2/60 -> +2 x the update's step (main+0x1cc6e88)
