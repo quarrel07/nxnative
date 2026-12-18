@@ -645,7 +645,16 @@ int main(void) { @autoreleasepool {
         CHECK("init NVNbuffer in skipped ordinary pool", h_nvnBufferInitialize(&b_late, (const NVNbufferBuilder *)&bb));
         CHECK("NVNbuffer re-admits ordinary pool to gmem_map", in_table(va_late + 4096));
 
+        // Buffers in an ordinary pool are not tracked one by one: a game that makes thousands a frame, some never finalized (Ocarina of Time), adds nothing to g_vbuf,
+        // and the pool stays admitted after its buffers are gone (touched once, until the pool goes)
+        size_t vbuf_n0 = g_vbuf.n;
+        static NVNbuffer many[2000];
+        for (int i = 0; i < 2000; i++) { buf_builder_t bm = {.pool = &p_late, .off = (i % 200) * 4096, .size = 4096}; h_nvnBufferInitialize(&many[i], (const NVNbufferBuilder *)&bm); }
+        for (int i = 0; i < 2000; i += 2) h_nvnBufferFinalize(&many[i]);
+        CHECK("ordinary-pool buffers leave g_vbuf as it was", g_vbuf.n == vbuf_n0);
         h_nvnBufferFinalize(&b_late);
+        for (int i = 1; i < 2000; i += 2) h_nvnBufferFinalize(&many[i]);
+        CHECK("ordinary pool stays admitted after its buffers are finalized", in_table(va_late + 4096));
         h_nvnTextureFinalize(&t_part);
         h_nvnTextureFinalize(&t_late);
         h_nvnMemoryPoolFinalize((NVNmemoryPool *)&p_full);

@@ -310,7 +310,7 @@ static uint8_t *reback_take(const uint8_t *mem, size_t *alen_out) {
 }
 NVN(nvnMemoryPoolInitialize, NVNboolean, NVNmemoryPool *p, const NVNmemoryPoolBuilder *b) {
     const pool_builder_t *s = (const pool_builder_t *)b; pool_t *o = (pool_t *)p;
-    o->magic = MAGIC('P', 'O', 'O', 'L'); o->flags = s->flags; o->mem = s->mem; o->size = s->size; o->vp = NULL; o->vmode = 0; o->asked = 0;
+    o->magic = MAGIC('P', 'O', 'O', 'L'); o->flags = s->flags; o->mem = s->mem; o->size = s->size; o->vp = NULL; o->vmode = 0; o->asked = 0; o->buffered = 0;
     uint8_t *share_mem = o->mem;
     // Physical pool the CPU cannot access, starting inside a host page (4 KB Switch alignment under a 16 KB host page): back with host-page-aligned storage so vm_remap into sparse virtual pools is zero-copy
     if (o->mem && (o->flags & NVN_MEMORY_POOL_FLAGS_PHYSICAL) && (o->flags & NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS)) {
@@ -337,7 +337,8 @@ NVN(nvnMemoryPoolFinalize, void, NVNmemoryPool *p) {
     ft_drop_pool(p);
     o->magic = 0;
     mtl_alias_drop_pool(p);
-    mtl_vbuf_drop_pool(p); mtl_vtex_drop_pool(p);
+    if (o->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) mtl_vbuf_drop_pool(p);   // only sparse virtual pools track buffers by range (nvnBufferInitialize)
+    mtl_vtex_drop_pool(p);
     if (o->flags & 0x200 && o->vp) vpool_release(o);
     if (o->mem && !(o->flags & 0x200)) {   // A virtual pool's storage is borrowed from a physical pool; do not unregister it
         vshadow_drop_phys(o->mem, o->size);
@@ -4307,8 +4308,17 @@ NVN(nvnBufferInitialize, NVNboolean, NVNbuffer *buf, const NVNbufferBuilder *b) 
     // compressing encoder (when the pause menu opens, and near a save commit): the buffer's one use is a texture-to-buffer copy of the picture's own extent, which lies inside the pool. Not an error by itself: one line.
     if ((uint64_t)bb->off + bb->size > bb->pool->size) ONCE_LOG("BufferInitialize: a buffer reaches past the end of its pool (offset %#llx size %#llx pool %#llx); only an access that leaves the pool is an error, and it is reported where it happens", (unsigned long long)bb->off, (unsigned long long)bb->size, (unsigned long long)bb->pool->size);
     *(buf_t *)buf = (buf_t){.magic = MAGIC('B', 'U', 'F', 0), .pool = bb->pool, .off = bb->off, .size = bb->size};
-    if (bb->size)
-        mtl_vbuf_add(buf, bb->pool, bb->pool->mem + bb->off, bb->size);
+    // A buffer in a sparse virtual pool is tracked by its own range: a lookup of unknown length there ends at a live buffer (nvn_mtl.m pool_find_ex_pc). In an ordinary pool only the fact
+    // matters that the pool holds a buffer, so gmem_map must not skip it as covered by block-linear textures (pool_vtex_skippable_locked): its range is touched the first time, which keeps it
+    // wired until the pool goes. Tracking every buffer there took g_mu at each Initialize and Finalize and kept each buffer a game drops without Finalize: Ocarina of Time (Switch 2) makes
+    // about 1,800 a frame and the table passed 130,000 entries, 72 fps down to 31
+    if (bb->size) {
+        if (bb->pool->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) mtl_vbuf_add(buf, bb->pool, bb->pool->mem + bb->off, bb->size);
+        else {
+            if (!bb->pool->buffered) { ((pool_t *)bb->pool)->buffered = 1; mtl_vtouch_add(bb->pool->mem, bb->pool->size); }
+            if ((uint64_t)bb->off + bb->size > bb->pool->size) mtl_vtouch_add(bb->pool->mem + bb->off, bb->size);   // and what a buffer past its pool's end reaches (Breath of the Wild, above)
+        }
+    }
     pool_mark_addressed(bb->pool);
     OLOG("BufferInitialize %p pool=%p off=%#llx size=%#llx", (void *)buf, (const void *)bb->pool, (unsigned long long)bb->off, (unsigned long long)bb->size);
     return 1;
