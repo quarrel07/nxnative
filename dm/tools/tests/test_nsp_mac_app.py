@@ -1390,6 +1390,59 @@ class App(unittest.TestCase):
         self.assertIn('standin host output', (logs / f'{TID}.prev.log').read_text())
         self.assertEqual(self.host_run()['DM_LANG'], 'fr')   # Info.plist DMLanguage
 
+    def test_log_history(self):   # fork only: .prev.log goes, gzipped, to history/<TID>/<its mtime>.log.gz before it is replaced; 30 sessions and 50 MB per game, oldest first
+        import gzip
+        logs = self.tmp / 'home/Library/Logs/nxnative'; hist = logs / f'history/{TID}'
+        (self.tmp / f'home/Library/Application Support/nxnative/{TID}').mkdir(parents=True, exist_ok=True)
+
+        def reset(log=None, prev=None):
+            shutil.rmtree(logs / 'history', ignore_errors=True); logs.mkdir(parents=True, exist_ok=True)
+            for name, given in ((f'{TID}.log', log), (f'{TID}.prev.log', prev)):
+                f = logs / name; f.unlink(missing_ok=True)
+                if given: f.write_text(given[0]); os.utime(f, (given[1], given[1]))
+
+        def start():
+            p = self.launch(); p.communicate(timeout=30); self.assertEqual(p.returncode, 7)   # the game starts whatever happened to the history
+
+        def stamp(t): return time.strftime('%Y-%m-%d %H%M%S', time.localtime(t))
+        t0 = int(time.time()) - 10 * 86400
+        # fills: one session per start, named by the log's own time, the content whole
+        reset(('session 2\n', t0 + 200), ('session 1\n' * 1000, t0 + 100))
+        start()
+        self.assertEqual(sorted(x.name for x in hist.iterdir()), [f'{stamp(t0 + 100)}.log.gz'])
+        self.assertEqual(gzip.decompress((hist / f'{stamp(t0 + 100)}.log.gz').read_bytes()), b'session 1\n' * 1000)
+        self.assertEqual(int((hist / f'{stamp(t0 + 100)}.log.gz').stat().st_mtime), t0 + 100)
+        self.assertEqual((logs / f'{TID}.prev.log').read_text(), 'session 2\n')   # .log and .prev.log as before
+        self.assertIn('standin host output', (logs / f'{TID}.log').read_text())
+        start(); start()
+        self.assertEqual(len(list(hist.iterdir())), 3)
+        self.assertEqual(gzip.decompress((hist / f'{stamp(t0 + 200)}.log.gz').read_bytes()), b'session 2\n')
+        # no .log: .prev.log is not replaced, so it is not archived either
+        reset(None, ('only prev\n', t0)); start()
+        self.assertFalse(hist.exists() and any(hist.iterdir()))
+        # count cap: 35 older sessions, the 6 oldest go; a stray .partial goes; other files stay
+        reset(('new\n', t0 + 5000), ('newest\n', t0 + 4000)); hist.mkdir(parents=True)
+        for i in range(35):
+            f = hist / f'{stamp(t0 + i * 60)}.log.gz'; f.write_bytes(gzip.compress(b'x')); os.utime(f, (t0 + i * 60, t0 + i * 60))
+        (hist / 'x.log.gz.partial').write_bytes(b'cut'); (hist / 'notes.txt').write_text('mine')
+        start()
+        kept = sorted(x.name for x in hist.iterdir() if x.name.endswith('.log.gz'))
+        self.assertEqual(kept, sorted([f'{stamp(t0 + 4000)}.log.gz'] + [f'{stamp(t0 + i * 60)}.log.gz' for i in range(6, 35)]))
+        self.assertFalse((hist / 'x.log.gz.partial').exists()); self.assertTrue((hist / 'notes.txt').exists())
+        # size cap: 50 MB compressed per game, oldest first (sparse 20 MB files: st_size counts)
+        reset(('new\n', t0 + 5000), ('newest\n', t0 + 4000)); hist.mkdir(parents=True)
+        for i in range(4):
+            f = hist / f'{stamp(t0 + i * 60)}.log'
+            with open(f, 'wb') as h: h.truncate(20 << 20)
+            os.utime(f, (t0 + i * 60, t0 + i * 60))
+        start()
+        self.assertEqual(sorted(x.name for x in hist.iterdir()), sorted([f'{stamp(t0 + 4000)}.log.gz', f'{stamp(t0 + 180)}.log', f'{stamp(t0 + 120)}.log']))
+        # a failed move: history/<TID> is a file, so nothing can be written there; the logs rotate as before and the game starts
+        reset(('second\n', t0 + 200), ('first\n', t0 + 100)); (logs / 'history').mkdir(); hist.write_text('in the way')
+        start()
+        self.assertEqual((logs / f'{TID}.prev.log').read_text(), 'second\n'); self.assertEqual(hist.read_text(), 'in the way')
+        reset()
+
     def test_missing_shader_outlives_the_logs(self):   # issue #1519: a key a session reported is still there for the next --seen-shaders build after two more starts, which replace both logs
         home, key = self.tmp / 'home', 'a' * 16
         logs = home / 'Library/Logs/nxnative'

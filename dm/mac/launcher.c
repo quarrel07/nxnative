@@ -4,7 +4,7 @@
 // Bundle layout: the signed data bundles in Contents/PlugIns hold RomFS (GameData), shader libraries (ShaderLibraries), DLC (AddOnContent), the pipeline archive (PipelineArchive) and
 // other programs' RomFS (GameDataPrograms) (pack_app.py). Older apps hold them in Contents/Resources. Resources/dm holds the rewritten modules, the shader tables and pairs, font/ and env.txt;
 // Resources/control.nacp and Resources/html stay in Resources (passed as DM_CONTROL_NACP and DM_HTML). Saves, the pipeline list and temporary files go to ~/Library/Application Support/nxnative/<title ID>/, the host's output to ~/Library/Logs/nxnative/<title ID>.log
-// (the previous run's kept as <title ID>.prev.log). Environment switches: one KEY=VALUE per line in <Application Support folder>/env.txt, then Resources/dm/env.txt (the first one wins; neither
+// (the previous run's kept as <title ID>.prev.log; fork only: older ones in history/<title ID>/, keep_log_history). Environment switches: one KEY=VALUE per line in <Application Support folder>/env.txt, then Resources/dm/env.txt (the first one wins; neither
 // replaces a variable already set), as the iOS app reads Documents/env.txt and dm/env.txt. Then dm/mac/Launcher.swift (sharing dm/ios/Sources/LauncherSettings.swift's LauncherModel)
 // resolves the app's settings from Resources/dm/launcher.json: saved choices (launcher.<VAR> strings in the app's preferences domain, checked against launcher.json; DM_SAVED_CHOICES=0
 // ignores them) and, for any unset setting, launcher.json's tested default.
@@ -26,8 +26,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+#include <zlib.h>
 #include "account_users.h"
 #include "dm_lan_peers.h"
 #include "input_map.h"
@@ -156,6 +159,80 @@ static void mkdirs(const char *path) {   // mkdir -p
     char p[PATH_MAX]; snprintf(p, sizeof p, "%s", path);
     for (char *s = p + 1; *s; s++) if (*s == '/') { *s = 0; mkdir(p, 0755); *s = '/'; }
     mkdir(p, 0755);
+}
+
+// Fork only: every session's log is kept, not just <id>.log and <id>.prev.log. Before .prev.log is replaced it goes to history/<id>/<its modification time>.log.gz,
+// newest kept first up to LOG_HISTORY_MAX sessions and LOG_HISTORY_BYTES. Best effort: any failure leaves the logs as before and the game starts.
+#define LOG_HISTORY_MAX 30
+#define LOG_HISTORY_BYTES (50LL << 20)   // compressed; a session log is typically 30-70 KB gzipped
+#define LOG_HISTORY_FAST_GZIP (64LL << 20)   // a larger log is compressed at level 1: about 0.3 s per 100 MB instead of 0.7
+
+static int gzip_file(const char *src, const char *dst, int fast) {
+    int in = open(src, O_RDONLY); if (in < 0) return 0;
+    gzFile out = gzopen(dst, fast ? "wb1" : "wb6"); if (!out) { close(in); return 0; }
+    char buf[1 << 16]; ssize_t n; int ok = 1;
+    while ((n = read(in, buf, sizeof buf)) > 0) if (gzwrite(out, buf, (unsigned)n) != n) { ok = 0; break; }
+    if (n < 0) ok = 0;
+    close(in);
+    if (gzclose(out) != Z_OK) ok = 0;
+    return ok;
+}
+
+typedef struct { char name[NAME_MAX + 1]; time_t mtime; long long size; } history_entry;
+
+static int history_newest_first(const void *a, const void *b) {
+    const history_entry *x = a, *y = b;
+    if (x->mtime != y->mtime) return x->mtime < y->mtime ? 1 : -1;
+    return -strcmp(x->name, y->name);
+}
+
+static int ends_with(const char *s, const char *tail) { size_t a = strlen(s), b = strlen(tail); return a >= b && !strcmp(s + a - b, tail); }
+
+static void prune_log_history(const char *dir) {
+    DIR *d = opendir(dir); if (!d) return;
+    history_entry *list = NULL; size_t count = 0, cap = 0; struct dirent *e; char p[PATH_MAX]; struct stat st;
+    while ((e = readdir(d))) {
+        snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        if (ends_with(e->d_name, ".partial")) { unlink(p); continue; }   // left by a launcher that stopped while compressing
+        if (!ends_with(e->d_name, ".log.gz") && !ends_with(e->d_name, ".log")) continue;
+        if (lstat(p, &st) || !S_ISREG(st.st_mode)) continue;
+        if (count == cap) { history_entry *grown = realloc(list, (cap = cap ? cap * 2 : 64) * sizeof *list); if (!grown) break; list = grown; }
+        snprintf(list[count].name, sizeof list[count].name, "%s", e->d_name); list[count].mtime = st.st_mtime; list[count].size = st.st_size; count++;
+    }
+    closedir(d);
+    if (list) qsort(list, count, sizeof *list, history_newest_first);
+    long long total = 0;
+    for (size_t i = 0; i < count; i++) {
+        total += list[i].size;
+        if (i >= LOG_HISTORY_MAX || total > LOG_HISTORY_BYTES) { snprintf(p, sizeof p, "%s/%s", dir, list[i].name); unlink(p); }
+    }
+    free(list);
+}
+
+static void keep_log_history(const char *logs, const char *id, const char *log, const char *prev) {
+    struct stat st, lst;
+    if (stat(prev, &st) || !S_ISREG(st.st_mode) || stat(log, &lst)) return;   // .prev.log is replaced only when there is a .log to take its place
+    char dir[PATH_MAX], stamp[32], dst[PATH_MAX], tmp[PATH_MAX];
+    snprintf(dir, sizeof dir, "%s/history/%s", logs, id); mkdirs(dir);
+    struct tm tm; time_t t = st.st_mtime;
+    if (!localtime_r(&t, &tm) || !strftime(stamp, sizeof stamp, "%Y-%m-%d %H%M%S", &tm)) return;
+    for (int i = 1; i < 100; i++) {   // two sessions ending in the same second: "<stamp> 2"
+        char suffix[8] = ""; if (i > 1) snprintf(suffix, sizeof suffix, " %d", i);
+        snprintf(dst, sizeof dst, "%s/%s%s.log.gz", dir, stamp, suffix);
+        if (access(dst, F_OK)) break;
+        *dst = 0;
+    }
+    if (!*dst) return;
+    int kept = 0;
+    snprintf(tmp, sizeof tmp, "%s.partial", dst);
+    if (gzip_file(prev, tmp, st.st_size > LOG_HISTORY_FAST_GZIP) && !rename(tmp, dst)) kept = 1; else unlink(tmp);
+    if (!kept) dst[strlen(dst) - 3] = 0;   // could not compress: move it as it is (<stamp>.log)
+    if (!kept && !access(dst, F_OK)) return;
+    if (!kept && !rename(prev, dst)) kept = 1;
+    if (!kept) return;
+    struct timeval tv[2] = {{.tv_sec = st.st_atime}, {.tv_sec = st.st_mtime}};
+    utimes(dst, tv);   // the session's own time, which orders the history
+    prune_log_history(dir);
 }
 
 static void env_file(const char *path) {   // KEY=VALUE lines, # starts a comment; a variable already set stays
@@ -373,6 +450,7 @@ int main(int argc, char **argv) {
     snprintf(logs, sizeof logs, "%s/Library/Logs/nxnative", home);
     snprintf(log, sizeof log, "%s/%s.log", logs, id); snprintf(prev, sizeof prev, "%s/%s.prev.log", logs, id);
     mkdirs(save); mkdirs(temp); mkdirs(logs);
+    keep_log_history(logs, id, log, prev);
     rename(log, prev);
     int fd = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd >= 0) { dup2(fd, 1); dup2(fd, 2); close(fd); setvbuf(stdout, NULL, _IOLBF, 0); }
