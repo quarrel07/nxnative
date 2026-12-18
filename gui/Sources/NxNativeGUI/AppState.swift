@@ -1143,12 +1143,16 @@ public final class AppState {
 
     // MARK: - App Self-Update
 
-    public func checkForUpdates(userInitiated: Bool) {
+    /// Whether the last check asked upstream (Check for Upstream Changes) rather than only our fork; the update sheet words itself by it.
+    public var updateCheckIsUpstream = false
+
+    public func checkForUpdates(userInitiated: Bool, upstream: Bool = false) {
         guard !updateStatus.isBusy else {
             if userInitiated { showingUpdateSheet = true }
             return
         }
         updateTask?.cancel()
+        updateCheckIsUpstream = upstream
         if userInitiated {
             updateStatus = .checking
             showingUpdateSheet = true
@@ -1160,7 +1164,7 @@ public final class AppState {
             do {
                 let latest: AppReleaseInfo?, isNewer: Bool
                 if let fork {
-                    latest = try await ForkUpdater.check(fork); isNewer = latest != nil
+                    latest = try await ForkUpdater.check(fork, upstream: upstream); isNewer = latest != nil
                 } else {
                     (latest, isNewer) = try await AppUpdater.checkLatestRelease(currentBuildNumber: buildNumber)
                 }
@@ -1293,7 +1297,7 @@ public final class AppState {
         }
     }
 
-    /// Fork update: rebase fork-release onto upstream, build NxNative.app from it, then the same swap and relaunch as a release update.
+    /// Fork update: build NxNative.app from fork-release (rebased onto upstream first only for an upstream update), then the same swap and relaunch as a release update.
     private func installForkUpdate(_ release: AppReleaseInfo, fork: ForkUpdater.Fork) {
         let appURL = Bundle.main.bundleURL
         let replaceCheck = AppUpdater.canReplaceInPlace(appURL: appURL)
@@ -1306,7 +1310,7 @@ public final class AppState {
         showingUpdateSheet = true
         updateTask = Task { [weak self] in
             do {
-                let stagedURL = try await ForkUpdater.buildAndStage(fork, targetAppURL: appURL) { stage in
+                let stagedURL = try await ForkUpdater.buildAndStage(fork, upstream: release.tagName == ForkUpdater.upstreamTag, targetAppURL: appURL) { stage in
                     Task { @MainActor in
                         guard let self, case .installing = self.updateStatus else { return }
                         self.updateStatus = .installing(release: release, stage: stage)

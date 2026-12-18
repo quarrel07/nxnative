@@ -1,4 +1,5 @@
 import AppKit
+import NxNativeCore
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -37,6 +38,12 @@ struct NxNativeApp: App {
                     state.checkForUpdates(userInitiated: true)
                 }
                 .disabled(state.updateStatus.isBusy)
+                if ForkUpdater.fork() != nil {
+                    Button("Check for Upstream Changes…") {
+                        state.checkForUpdates(userInitiated: true, upstream: true)
+                    }
+                    .disabled(state.updateStatus.isBusy)
+                }
             }
 
             CommandGroup(replacing: .newItem) {

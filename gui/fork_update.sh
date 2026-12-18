@@ -3,7 +3,8 @@
 # downloading seedds' release, so an update keeps our patches on fork-release.
 #
 #   fork_update.sh check  <checkout> <built commit>   prints "BEHIND <n>", "LOCAL <n>", "UPSTREAM <sha>" and up to 30 "NOTE <subject>" lines
-#   fork_update.sh update <checkout>                  rebases fork-release onto upstream/main, builds gui/dist/NxNative.app, prints "APP <path>"
+#   fork_update.sh update <checkout> [--upstream]     builds gui/dist/NxNative.app from fork-release, prints "APP <path>"; with --upstream it first
+#                                                     rebases fork-release onto upstream/main (only when asked: Check for Upstream Changes)
 #
 # BEHIND: upstream commits not yet in fork-release. LOCAL: commits in fork-release that the running app was not built from.
 # A rebase that stops on a conflict is undone (git rebase --abort), so the checkout is left exactly as it was; exit status 3.
@@ -13,7 +14,7 @@ ulimit -t 3600       # CPU seconds per process (swift build, git)
 ulimit -f 4194304    # 4 GB per file (bash counts 1 KB blocks); the native build system below runs under it
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
-mode="${1:?mode}"; repo="${2:?checkout}"
+mode="${1:?mode}"; repo="${2:?checkout}"; upstream="${3:-}"
 cd "$repo"
 branch="fork-release"
 
@@ -51,7 +52,7 @@ update)
             fi
         fi
     fi
-    if [[ "$(git rev-list --count "$branch..upstream/main")" != "0" ]]; then
+    if [[ "$upstream" == "--upstream" && "$(git rev-list --count "$branch..upstream/main")" != "0" ]]; then
         echo "STAGE Rebasing fork-release onto upstream…"
         # Keep the commit games were built from: the rebase gives our commits new hashes, and the app compares each game's
         # commit with HEAD by content, which needs git to still have it (unreferenced commits are pruned after a while).

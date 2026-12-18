@@ -45,14 +45,14 @@ struct AppUpdateSheetView: View {
     private var content: some View {
         switch state.updateStatus {
         case .idle:
-            Text(isFork ? "Check upstream nxnative for changes to bring into our fork." : "Check GitHub Releases for the latest version of NxNative.app.")
+            Text(isFork ? (state.updateCheckIsUpstream ? "Check upstream nxnative for changes to bring into our fork." : "Check our fork for changes this NxNative.app was not built with.") : "Check GitHub Releases for the latest version of NxNative.app.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
         case .checking:
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text(isFork ? "Checking upstream nxnative for new commits…" : "Checking GitHub Releases for a newer NxNative.app…")
+                Text(isFork ? (state.updateCheckIsUpstream ? "Checking upstream nxnative for new commits…" : "Checking our fork for new commits…") : "Checking GitHub Releases for a newer NxNative.app…")
                     .font(.subheadline)
             }
 
@@ -60,8 +60,11 @@ struct AppUpdateSheetView: View {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
-                Text("NxNative \(current) is the newest version available.")
+                Text(!isFork ? "NxNative \(current) is the newest version available."
+                     : state.updateCheckIsUpstream ? "Our fork has every upstream nxnative change."
+                     : "NxNative \(current) has every change in our fork. Upstream changes are checked only from nxnative › Check for Upstream Changes….")
                     .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
         case .available(let release):
@@ -85,7 +88,9 @@ struct AppUpdateSheetView: View {
                 }
 
                 Text(isFork
-                     ? "Installing puts our changes on top of upstream's, builds NxNative.app and relaunches it. If upstream changed the same code as one of our changes, nothing is changed and the update stops."
+                     ? (release.tagName == ForkUpdater.upstreamTag
+                        ? "Installing puts our changes on top of upstream's, builds NxNative.app and relaunches it. If upstream changed the same code as one of our changes, nothing is changed and the update stops. Games keep running as they are until each is rebuilt."
+                        : "Installing builds NxNative.app from our fork as it is and relaunches it. Upstream's changes are not brought in.")
                      : "Updating NxNative.app also brings in the latest built-in nxnative build files so Rebuild Outdated can refresh your games.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -186,7 +191,7 @@ struct AppUpdateSheetView: View {
     private var footer: some View {
         HStack {
             if let release = state.updateStatus.availableRelease {
-                Button(isFork ? "Compare on GitHub" : "Release Notes") {
+                Button(isFork ? (release.tagName == ForkUpdater.upstreamTag ? "Compare on GitHub" : "Commits on GitHub") : "Release Notes") {
                     NSWorkspace.shared.open(release.htmlURL)
                 }
             }
@@ -198,7 +203,7 @@ struct AppUpdateSheetView: View {
                 Button("Close", action: onClose)
                     .keyboardShortcut(.cancelAction)
                 Button("Check Now") {
-                    state.checkForUpdates(userInitiated: true)
+                    state.checkForUpdates(userInitiated: true, upstream: state.updateCheckIsUpstream)
                 }
                 .buttonStyle(.borderedProminent)
 
@@ -244,7 +249,7 @@ struct AppUpdateSheetView: View {
                 Button("Close", action: onClose)
                     .keyboardShortcut(.cancelAction)
                 Button("Try Again") {
-                    state.checkForUpdates(userInitiated: true)
+                    state.checkForUpdates(userInitiated: true, upstream: state.updateCheckIsUpstream)
                 }
                 .buttonStyle(.borderedProminent)
             }

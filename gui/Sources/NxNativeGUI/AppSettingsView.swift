@@ -257,6 +257,15 @@ struct AppSettingsView: View {
                                 }
                                 .controlSize(.small)
                                 .disabled(state.updateStatus.isBusy)
+                                if ForkUpdater.fork() != nil {
+                                    Button("Check for Upstream Changes") {
+                                        onClose()
+                                        state.checkForUpdates(userInitiated: true, upstream: true)
+                                    }
+                                    .controlSize(.small)
+                                    .disabled(state.updateStatus.isBusy)
+                                    .help("Upstream nxnative's new commits; installing them rebases our fork onto upstream")
+                                }
                             }
                         }
                         .padding(6)
@@ -269,9 +278,9 @@ struct AppSettingsView: View {
 
     private var updateSummaryText: String {
         switch state.updateStatus {
-        case .idle: return "Checks GitHub Releases automatically on launch."
-        case .checking: return "Checking GitHub Releases…"
-        case .upToDate: return "You are running the latest release."
+        case .idle: return ForkUpdater.fork() != nil ? "Checks our fork automatically on launch; upstream only when you ask." : "Checks GitHub Releases automatically on launch."
+        case .checking: return ForkUpdater.fork() != nil ? (state.updateCheckIsUpstream ? "Checking upstream nxnative…" : "Checking our fork…") : "Checking GitHub Releases…"
+        case .upToDate: return ForkUpdater.fork() != nil ? (state.updateCheckIsUpstream ? "Our fork has every upstream change." : "Built from our fork's latest commit.") : "You are running the latest release."
         case .available(let r): return "Version \(r.version) is available."
         case .downloading(let r, let frac, _, _):
             return frac.map { "Downloading \(r.version) (\(Int(($0 * 100).rounded()))%)…" } ?? "Downloading \(r.version)…"

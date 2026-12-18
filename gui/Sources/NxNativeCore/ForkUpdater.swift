@@ -2,8 +2,9 @@ import Foundation
 
 /// Fork updater (quarrel07/nxnative). An app built from our checkout carries `NxForkCheckout` (the checkout's path) and
 /// `NxForkCommit` (the commit it was built from) in its Info.plist. Such an app never downloads seedds' release: "Check for
-/// Updates" asks the checkout how far fork-release is behind upstream, and "Update & Relaunch" rebases fork-release onto
-/// upstream, builds NxNative.app from it and swaps that in (gui/fork_update.sh does the git and build work).
+/// Updates" (and the check at launch) offers only fork-release's own commits the app was not built from, and installing builds
+/// NxNative.app from fork-release as it is. Upstream's commits come in only from "Check for Upstream Changes…", whose install
+/// rebases fork-release onto upstream first (gui/fork_update.sh does the git and build work).
 public enum ForkUpdater {
     public struct Fork: Equatable, Sendable {
         public let checkout: URL
@@ -18,27 +19,39 @@ public enum ForkUpdater {
         return Fork(checkout: url, builtCommit: (bundle.object(forInfoDictionaryKey: "NxForkCommit") as? String) ?? "")
     }
 
-    /// nil when the app is current: no upstream commits to bring in and no newer commits of ours to build.
-    public static func check(_ fork: Fork) async throws -> AppReleaseInfo? {
+    /// The tag of an update that brings in upstream's commits (Check for Upstream Changes); "fork-release" builds the fork as it is.
+    public static let upstreamTag = "fork-upstream"
+
+    /// upstream false (the automatic check and Check for Updates): nil unless fork-release has commits this app was not built
+    /// from; upstream's commits are never offered here. upstream true (Check for Upstream Changes): nil unless upstream has
+    /// commits fork-release lacks; installing rebases onto them.
+    public static func check(_ fork: Fork, upstream: Bool = false) async throws -> AppReleaseInfo? {
         let (status, out, err) = try await run(fork, ["check", fork.checkout.path, fork.builtCommit], onLine: nil)
         guard status == 0 else { throw AppUpdateError.networkFailure(err.isEmpty ? "fork_update.sh check exited with \(status)." : err) }
-        var behind = 0, local = 0, upstream = "", notes: [String] = [], mine: [String] = []
+        var behind = 0, local = 0, upstreamHead = "", notes: [String] = [], mine: [String] = []
         for line in out.split(separator: "\n").map(String.init) {
             if line.hasPrefix("BEHIND ") { behind = Int(line.dropFirst(7)) ?? 0 }
             else if line.hasPrefix("LOCAL ") { local = Int(line.dropFirst(6)) ?? 0 }
-            else if line.hasPrefix("UPSTREAM ") { upstream = String(line.dropFirst(9)) }
+            else if line.hasPrefix("UPSTREAM ") { upstreamHead = String(line.dropFirst(9)) }
             else if line.hasPrefix("NOTE ") { notes.append("• " + line.dropFirst(5)) }
             else if line.hasPrefix("MINE ") { mine.append("• " + line.dropFirst(5)) }
         }
-        guard behind > 0 || local > 0 else { return nil }
+        if !upstream {
+            guard local > 0 else { return nil }
+            let commits = URL(string: "https://github.com/quarrel07/nxnative/commits/fork-release")!
+            return AppReleaseInfo(tagName: "fork-release", version: "\(local) fork commit\(local == 1 ? "" : "s") to build",
+                                  buildNumber: 0, assetName: "NxNative.app (built from \(fork.checkout.lastPathComponent))",
+                                  downloadURL: commits, htmlURL: commits, notes: releaseNotes(upstream: [], upstreamHead: "", fork: mine))
+        }
+        guard behind > 0 else { return nil }
         var parts: [String] = []
         if behind > 0 { parts.append("\(behind) upstream commit\(behind == 1 ? "" : "s")") }
         if local > 0 { parts.append("\(local) fork commit\(local == 1 ? "" : "s")") }
         // The sheet shows `version` as its headline: "1 upstream commit and 2 fork commits to bring in".
         let compare = URL(string: "https://github.com/quarrel07/nxnative/compare/fork-release...seedds:nxnative:main")!
-        return AppReleaseInfo(tagName: "fork-release", version: parts.joined(separator: " and ") + " to bring in",
+        return AppReleaseInfo(tagName: upstreamTag, version: parts.joined(separator: " and ") + " to bring in",
                               buildNumber: 0, assetName: "NxNative.app (built from \(fork.checkout.lastPathComponent))",
-                              downloadURL: compare, htmlURL: compare, notes: releaseNotes(upstream: notes, upstreamHead: upstream, fork: mine))
+                              downloadURL: compare, htmlURL: compare, notes: releaseNotes(upstream: notes, upstreamHead: upstreamHead, fork: mine))
     }
 
     /// The sheet's list: a "## " line heads each section (upstream's commits, then ours), "• " lines are its commits.
@@ -57,8 +70,8 @@ public enum ForkUpdater {
 
     /// Rebases, builds and stages the new app beside `targetAppURL` (same volume, for the swap helper's atomic rename).
     /// `stage` gets each step's description. Throws with the script's own message when it stops (dirty checkout, conflict, failed build).
-    public static func buildAndStage(_ fork: Fork, targetAppURL: URL, stage: @escaping @Sendable (String) -> Void) async throws -> URL {
-        let (status, out, err) = try await run(fork, ["update", fork.checkout.path], onLine: { line in
+    public static func buildAndStage(_ fork: Fork, upstream: Bool, targetAppURL: URL, stage: @escaping @Sendable (String) -> Void) async throws -> URL {
+        let (status, out, err) = try await run(fork, ["update", fork.checkout.path] + (upstream ? ["--upstream"] : []), onLine: { line in
             if line.hasPrefix("STAGE ") { stage(String(line.dropFirst(6))) }
         })
         guard status == 0, let appLine = out.split(separator: "\n").last(where: { $0.hasPrefix("APP ") }) else {
