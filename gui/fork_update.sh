@@ -38,6 +38,19 @@ update)
     [[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "The checkout has uncommitted changes. Commit or put them aside, then update again." >&2; exit 2; }
     echo "STAGE Fetching upstream…"
     fetch
+    # Commits pushed to the fork from another checkout or worktree are not in this branch yet: take them first, or the
+    # rebase and the force push below would drop them from the fork (2026-12-17: three commits lost that way).
+    if git fetch --quiet origin "$branch" 2>/dev/null; then
+        remote="$(git rev-parse FETCH_HEAD)"
+        if ! git merge-base --is-ancestor "$remote" "$branch"; then
+            if git merge-base --is-ancestor "$branch" "$remote"; then
+                git merge --quiet --ff-only "$remote"
+            else
+                echo "The fork's $branch on GitHub has commits this checkout does not, and this checkout has commits GitHub does not. Bring them together first, then update again." >&2
+                exit 2
+            fi
+        fi
+    fi
     if [[ "$(git rev-list --count "$branch..upstream/main")" != "0" ]]; then
         echo "STAGE Rebasing fork-release onto upstream…"
         # Keep the commit games were built from: the rebase gives our commits new hashes, and the app compares each game's
